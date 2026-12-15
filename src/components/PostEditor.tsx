@@ -142,26 +142,36 @@ export function PostEditor({
   }
 
   return (
-    <div className="space-y-4 rounded-2xl border border-white/10 bg-white/5 p-4">
+    <div className="space-y-4 rounded-3xl border border-white/[0.08] bg-[#141923] p-4 shadow-xl shadow-black/40">
       {/* Vista previa 1080x1080 */}
-      <div className="overflow-hidden rounded-xl border border-white/10 bg-[#12161E]">
+      <div className="overflow-hidden rounded-2xl border border-white/10 bg-[#0B0E14] shadow-inner">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={renderUrl} alt="Vista previa 1080x1080" className="aspect-square w-full object-cover" />
+        <img
+          src={renderUrl}
+          alt="Vista previa 1080x1080"
+          className="aspect-square w-full object-cover"
+        />
       </div>
 
       {/* Selector de imagen multi-fuente */}
-      <div className="space-y-2">
+      <div className="space-y-2.5">
         <div className="flex items-center justify-between">
-          <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-            Elige imagen
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+            Elige imagen ({options.length})
           </span>
-          <label className="cursor-pointer rounded-lg bg-white/10 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/20">
-            {uploading ? "Subiendo..." : "+ Subir foto iOS"}
-            <input type="file" accept="image/*" className="hidden" onChange={handleUpload} disabled={uploading} />
+          <label className="cursor-pointer rounded-full bg-white/10 px-3.5 py-1.5 text-xs font-semibold text-white transition active:scale-95">
+            {uploading ? "Subiendo..." : "+ Subir foto"}
+            <input
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={handleUpload}
+              disabled={uploading}
+            />
           </label>
         </div>
 
-        <div className="flex gap-2 overflow-x-auto pb-1">
+        <div className="no-scrollbar flex gap-2.5 overflow-x-auto pb-1">
           {options.map((opt, idx) => {
             const active = selectedImg === opt.url;
             return (
@@ -172,13 +182,13 @@ export function PostEditor({
                   setSelectedImg(opt.url);
                   setImgSource(opt.source);
                 }}
-                className={`relative shrink-0 overflow-hidden rounded-lg border-2 transition ${
-                  active ? "border-[#FFD200]" : "border-white/10 opacity-75"
+                className={`relative shrink-0 overflow-hidden rounded-xl border-2 transition active:scale-95 ${
+                  active ? "border-[#FFD200] shadow-md shadow-[#FFD200]/20" : "border-white/10 opacity-70"
                 }`}
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={opt.url} alt={opt.label} className="h-16 w-16 object-cover" />
-                <span className="block max-w-16 truncate bg-black/80 px-1 py-0.5 text-[10px] text-zinc-200">
+                <img src={opt.url} alt={opt.label} className="h-18 w-18 object-cover" />
+                <span className="block max-w-18 truncate bg-black/85 px-1.5 py-0.5 text-[10px] font-medium text-zinc-200">
                   {opt.label}
                 </span>
               </button>
@@ -188,78 +198,82 @@ export function PostEditor({
       </div>
 
       {/* Edición rápida de texto */}
-      <div className="grid grid-cols-1 gap-2.5 text-xs">
-        <div className="grid grid-cols-3 gap-2">
+      <div className="space-y-3">
+        <div className="grid grid-cols-3 gap-2.5">
           <div>
-            <label className="mb-1 block text-zinc-400">Badge</label>
+            <label className="mb-1 block text-[11px] font-medium text-zinc-400">Badge</label>
             <input
               value={badge}
               onChange={(e) => setBadge(e.target.value)}
-              className="w-full rounded-lg border border-white/10 bg-black/30 px-2.5 py-2 text-white"
+              className="w-full rounded-xl border border-white/10 bg-[#0B0E14] px-3 py-2.5 text-sm font-semibold text-white outline-none focus:border-[#D71919]"
             />
           </div>
           <div className="col-span-2">
-            <label className="mb-1 block text-zinc-400">Titular blanco</label>
+            <label className="mb-1 block text-[11px] font-medium text-zinc-400">Titular blanco</label>
             <input
               value={blanco}
               onChange={(e) => setBlanco(e.target.value)}
-              className="w-full rounded-lg border border-white/10 bg-black/30 px-2.5 py-2 text-white"
+              className="w-full rounded-xl border border-white/10 bg-[#0B0E14] px-3 py-2.5 text-sm font-semibold text-white outline-none focus:border-white/40"
             />
           </div>
         </div>
 
         <div>
-          <label className="mb-1 block text-zinc-400">Titular amarillo</label>
+          <label className="mb-1 block text-[11px] font-medium text-zinc-400">Titular amarillo</label>
           <input
             value={amarillo}
             onChange={(e) => setAmarillo(e.target.value)}
-            className="w-full rounded-lg border border-white/10 bg-black/30 px-2.5 py-2 text-[#FFD200]"
+            className="w-full rounded-xl border border-white/10 bg-[#0B0E14] px-3 py-2.5 text-sm font-semibold text-[#FFD200] outline-none focus:border-[#FFD200]/60"
           />
         </div>
 
         <div>
-          <label className="mb-1 block text-zinc-400">Texto del post</label>
+          <label className="mb-1 block text-[11px] font-medium text-zinc-400">Texto del post</label>
           <textarea
             rows={4}
             value={copy}
             onChange={(e) => setCopy(e.target.value)}
-            className="w-full rounded-lg border border-white/10 bg-black/30 px-2.5 py-2 text-white"
+            className="w-full rounded-xl border border-white/10 bg-[#0B0E14] px-3 py-2.5 text-sm leading-relaxed text-zinc-100 outline-none focus:border-white/30"
           />
         </div>
 
         <div>
-          <label className="mb-1 block text-zinc-400">Hashtags</label>
+          <label className="mb-1 block text-[11px] font-medium text-zinc-400">Hashtags</label>
           <input
             value={hashtags}
             onChange={(e) => setHashtags(e.target.value)}
-            className="w-full rounded-lg border border-white/10 bg-black/30 px-2.5 py-2 text-zinc-300"
+            className="w-full rounded-xl border border-white/10 bg-[#0B0E14] px-3 py-2.5 text-sm text-zinc-300 outline-none focus:border-white/30"
           />
         </div>
       </div>
 
-      {feedback && <p className="text-xs text-emerald-400">{feedback}</p>}
+      {feedback && (
+        <p className="rounded-xl bg-emerald-500/10 px-3 py-2 text-xs font-medium text-emerald-400">
+          {feedback}
+        </p>
+      )}
 
       {/* Acciones finales */}
-      <div className="grid grid-cols-3 gap-2 pt-1">
+      <div className="grid grid-cols-3 gap-2.5 pt-1">
         <button
           type="button"
           onClick={() => saveChanges()}
           disabled={saving}
-          className="rounded-xl border border-white/15 bg-white/10 py-2.5 text-xs font-semibold text-white"
+          className="rounded-2xl border border-white/10 bg-white/[0.06] py-3 text-xs font-semibold text-white transition active:scale-95 disabled:opacity-50"
         >
-          {saving ? "..." : "Guardar"}
+          {saving ? "Guardando" : "Guardar"}
         </button>
         <button
           type="button"
           onClick={copyPostText}
-          className="rounded-xl bg-[#FFD200] py-2.5 text-xs font-bold text-black"
+          className="rounded-2xl bg-[#FFD200] py-3 text-xs font-bold text-black transition active:scale-95"
         >
           {copied ? "¡Copiado!" : "Copiar texto"}
         </button>
         <button
           type="button"
           onClick={downloadImage}
-          className="rounded-xl bg-[#D71919] py-2.5 text-xs font-bold text-white"
+          className="rounded-2xl bg-[#D71919] py-3 text-xs font-bold text-white shadow-lg shadow-[#D71919]/25 transition active:scale-95"
         >
           Guardar foto
         </button>

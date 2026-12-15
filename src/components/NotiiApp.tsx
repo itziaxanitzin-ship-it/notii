@@ -63,6 +63,7 @@ export function NotiiApp() {
 
   const [tab, setTab] = useState<Tab>("ciclo");
   const [refreshing, setRefreshing] = useState(false);
+  const [refreshMsg, setRefreshMsg] = useState("");
   const [cycle, setCycle] = useState<HourlyCycle | null>(null);
   const [candidates, setCandidates] = useState<CandidateNews[]>([]);
   const [activePost, setActivePost] = useState<PostItem | null>(null);
@@ -102,15 +103,15 @@ export function NotiiApp() {
     return () => sub.subscription.unsubscribe();
   }, []);
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (showFeedback = false) => {
     if (!token) return;
     setRefreshing(true);
     try {
       const headers = { Authorization: `Bearer ${token}` };
       const [cycleRes, sumRes, postsRes] = await Promise.all([
-        fetch("/api/cycles/current", { headers }).then((r) => r.json()).catch(() => ({})),
-        fetch("/api/summary/today", { headers }).then((r) => r.json()).catch(() => ({})),
-        fetch("/api/posts", { headers }).then((r) => r.json()).catch(() => ({})),
+        fetch("/api/cycles/current", { headers, cache: "no-store" }).then((r) => r.json()).catch(() => ({})),
+        fetch("/api/summary/today", { headers, cache: "no-store" }).then((r) => r.json()).catch(() => ({})),
+        fetch("/api/posts", { headers, cache: "no-store" }).then((r) => r.json()).catch(() => ({})),
       ]);
 
       setCycle(cycleRes.cycle || null);
@@ -118,6 +119,10 @@ export function NotiiApp() {
       setActivePost(cycleRes.post || null);
       setSummary(sumRes.summary || null);
       setPosts(postsRes.posts || []);
+      if (showFeedback) {
+        setRefreshMsg("Actualizado");
+        setTimeout(() => setRefreshMsg(""), 2000);
+      }
     } finally {
       setRefreshing(false);
     }
@@ -304,11 +309,12 @@ export function NotiiApp() {
         </div>
         <div className="flex items-center gap-2">
           <button
-            onClick={loadData}
+            type="button"
+            onClick={() => loadData(true)}
             disabled={refreshing}
             className="rounded-full border border-white/10 bg-white/[0.06] px-3 py-1.5 text-xs font-medium text-zinc-200 transition active:scale-95 disabled:opacity-50"
           >
-            {refreshing ? "Cargando..." : "Actualizar"}
+            {refreshing ? "Cargando..." : refreshMsg || "Actualizar"}
           </button>
           <button
             onClick={handleLogout}

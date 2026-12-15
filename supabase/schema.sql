@@ -1,0 +1,137 @@
+-- Esquema inicial para Supabase (PostgreSQL - Free Tier)
+-- Ejecuta este archivo completo en el SQL Editor de tu proyecto Supabase.
+
+-- 1. Fuentes de noticias (RSS / API)
+create table if not exists public.sources (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  type text not null default 'rss' check (type in ('rss', 'api')),
+  url text not null unique,
+  category text not null default 'general' check (category in ('marvel_dc', 'indie', 'general', 'geek')),
+  weight int not null default 2,
+  is_active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+-- 2. Noticias recopiladas y puntuadas
+create table if not exists public.news_items (
+  id uuid primary key default gen_random_uuid(),
+  source_id uuid references public.sources(id) on delete set null,
+  source_name text not null,
+  title text not null,
+  title_es text,
+  url text not null unique,
+  summary text,
+  summary_es text,
+  og_image_url text,
+  imdb_id text,
+  tmdb_image_url text,
+  category text not null default 'general',
+  relevance_score int not null default 0,
+  used_for_post boolean not null default false,
+  published_at timestamptz,
+  fetched_at timestamptz not null default now()
+);
+
+create index if not exists idx_news_items_fetched_at on public.news_items(fetched_at desc);
+create index if not exists idx_news_items_relevance on public.news_items(relevance_score desc);
+
+-- 3. Resumen diario
+create table if not exists public.daily_summaries (
+  id uuid primary key default gen_random_uuid(),
+  summary_date date not null unique,
+  content_markdown text not null,
+  highlights_json jsonb not null default '[]'::jsonb,
+  generated_at timestamptz not null default now()
+);
+
+-- 4. Ciclos horarios (08:00 a 19:00, ventana de 10 minutos)
+create table if not exists public.hourly_cycles (
+  id uuid primary key default gen_random_uuid(),
+  cycle_date date not null,
+  cycle_hour int not null check (cycle_hour >= 0 and cycle_hour <= 23),
+  status text not null default 'waiting_selection' check (status in ('waiting_selection', 'completed_manual', 'completed_auto', 'skipped')),
+  window_opens_at timestamptz not null,
+  window_closes_at timestamptz not null,
+  selected_news_id uuid references public.news_items(id) on delete set null,
+  created_at timestamptz not null default now(),
+  unique(cycle_date, cycle_hour)
+);
+
+-- 5. Candidatas propuestas en cada ciclo (top 3-5)
+create table if not exists public.cycle_candidates (
+  id uuid primary key default gen_random_uuid(),
+  cycle_id uuid not null references public.hourly_cycles(id) on delete cascade,
+  news_item_id uuid not null references public.news_items(id) on delete cascade,
+  rank_order int not null check (rank_order >= 1 and rank_order <= 10),
+  unique(cycle_id, news_item_id)
+);
+
+-- 6. Posts generados (texto + plantilla 1080x1080)
+create table if not exists public.posts (
+  id uuid primary key default gen_random_uuid(),
+  cycle_id uuid unique references public.hourly_cycles(id) on delete set null,
+  news_item_id uuid references public.news_items(id) on delete set null,
+  badge text not null default 'NOTICIA',
+  titulo_blanco text not null,
+  titulo_amarillo text not null,
+  post_copy text not null,
+  hashtags text not null default '',
+  selected_image_url text,
+  image_source text check (image_source in ('news_og', 'tmdb_imdb', 'wikipedia', 'ai_generated', 'user_upload')),
+  image_options_json jsonb not null default '[]'::jsonb,
+  is_copied boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+-- 7. Suscripciones Web Push (iOS PWA)
+create table if not exists public.push_subscriptions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid references auth.users(id) on delete cascade,
+  endpoint text not null unique,
+  p256dh text not null,
+  auth text not null,
+  created_at timestamptz not null default now()
+);
+
+-- Seguridad: Habilitar RLS (solo usuarios autenticados acceden desde el cliente;
+-- los endpoints /api/cron/* usan SUPABASE_SERVICE_ROLE_KEY en el servidor)
+alter table public.sources enable row level security;
+alter table public.news_items enable row level security;
+alter table public.daily_summaries enable row level security;
+alter table public.hourly_cycles enable row level security;
+alter table public.cycle_candidates enable row level security;
+alter table public.posts enable row level security;
+alter table public.push_subscriptions enable row level security;
+
+create policy "Auth read sources" on public.sources for select to authenticated using (true);
+create policy "Auth write sources" on public.sources for all to authenticated using (true) with check (true);
+create policy "Auth read news" on public.news_items for select to authenticated using (true);
+create policy "Auth read summaries" on public.daily_summaries for select to authenticated using (true);
+create policy "Auth read cycles" on public.hourly_cycles for select to authenticated using (true);
+create policy "Auth update cycles" on public.hourly_cycles for update to authenticated using (true);
+create policy "Auth read candidates" on public.cycle_candidates for select to authenticated using (true);
+create policy "Auth read posts" on public.posts for select to authenticated using (true);
+create policy "Auth update posts" on public.posts for update to authenticated using (true);
+create policy "Auth manage own push" on public.push_subscriptions for all to authenticated using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+-- Fuentes RSS iniciales (cine comercial, indie, geek, Marvel/DC)
+insert into public.sources (name, type, url, category, weight) values
+  ('Variety Film', 'rss', 'https://variety.com/v/film/feed/', 'general', 3),
+  ('The Hollywood Reporter', 'rss', 'https://www.hollywoodreporter.com/c/movies/feed/', 'general', 3),
+  ('Deadline', 'rss', 'https://deadline.com/category/film/feed/', 'general', 3),
+  ('The New York Times (Movies)', 'rss', 'https://rss.nytimes.com/services/xml/rss/nyt/Movies.xml', 'general', 3),
+  ('IndieWire', 'rss', 'https://www.indiewire.com/feed/', 'indie', 3),
+  ('The Film Stage', 'rss', 'https://thefilmstage.com/feed/', 'indie', 3),
+  ('MUBI Notebook', 'rss', 'https://mubi.com/notebook/posts.rss', 'indie', 2),
+  ('The Playlist', 'rss', 'https://theplaylist.net/feed/', 'indie', 2),
+  ('Screen Daily', 'rss', 'https://www.screendaily.com/45187.rss', 'indie', 2),
+  ('TheWrap', 'rss', 'https://www.thewrap.com/feed/', 'general', 2),
+  ('Cine Premiere', 'rss', 'https://www.cinepremiere.com.mx/feed/', 'general', 2),
+  ('Espinof', 'rss', 'https://www.espinof.com/feedburner.xml', 'geek', 2),
+  ('Tomatazos', 'rss', 'https://www.tomatazos.com/rss', 'geek', 2),
+  ('Collider', 'rss', 'https://collider.com/feed/', 'geek', 1),
+  ('ComicBook', 'rss', 'https://comicbook.com/feed/', 'marvel_dc', 1),
+  ('ScreenRant', 'rss', 'https://screenrant.com/feed/', 'geek', 1),
+  ('IGN Movies', 'rss', 'https://feeds.feedburner.com/ign/movies-articles', 'geek', 1)
+on conflict (url) do nothing;

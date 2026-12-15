@@ -1,0 +1,176 @@
+import { ImageResponse } from "next/og";
+import { NextRequest } from "next/server";
+import fs from "node:fs";
+import path from "node:path";
+import { getSupabaseAdmin } from "@/lib/supabase";
+
+let cachedFont: Buffer | null = null;
+function getAntonFont(): Buffer {
+  if (cachedFont) return cachedFont;
+  const fontPath = path.join(process.cwd(), "public", "fonts", "Anton-Regular.ttf");
+  cachedFont = fs.readFileSync(fontPath);
+  return cachedFont;
+}
+
+function estimateFontSize(blanco: string, amarillo: string): number {
+  const maxLen = Math.max(blanco.length, amarillo.length);
+  if (maxLen <= 18) return 72;
+  if (maxLen <= 28) return 62;
+  if (maxLen <= 38) return 52;
+  return 44;
+}
+
+export async function GET(
+  req: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
+  const { id } = await context.params;
+  const supabase = getSupabaseAdmin();
+
+  const { data: post } = await supabase
+    .from("posts")
+    .select("badge, titulo_blanco, titulo_amarillo, selected_image_url")
+    .eq("id", id)
+    .single();
+
+  if (!post) {
+    return new Response("Post no encontrado", { status: 404 });
+  }
+
+  const sp = req.nextUrl.searchParams;
+  const badge = (sp.get("badge") || post.badge || "NOTICIA").toUpperCase();
+  const tituloBlanco = (sp.get("blanco") || post.titulo_blanco || "").toUpperCase();
+  const tituloAmarillo = (sp.get("amarillo") || post.titulo_amarillo || "").toUpperCase();
+  const imageUrl = sp.get("img") || post.selected_image_url || "";
+
+  const fontData = getAntonFont();
+  const titleSize = estimateFontSize(tituloBlanco, tituloAmarillo);
+
+  const response = new ImageResponse(
+    (
+      <div
+        style={{
+          width: "1080px",
+          height: "1080px",
+          display: "flex",
+          position: "relative",
+          backgroundColor: "#12161E",
+          fontFamily: "Anton",
+          overflow: "hidden",
+        }}
+      >
+        {imageUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={imageUrl}
+            alt=""
+            style={{
+              position: "absolute",
+              inset: 0,
+              width: "1080px",
+              height: "1080px",
+              objectFit: "cover",
+              objectPosition: "50% 35%",
+            }}
+          />
+        ) : null}
+
+        {/* Degradado inferior para legibilidad */}
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            background:
+              "linear-gradient(180deg, rgba(0,0,0,0) 40%, rgba(0,0,0,0.45) 70%, rgba(0,0,0,0.78) 100%)",
+          }}
+        />
+
+        {/* Badge rojo superior */}
+        <div
+          style={{
+            position: "absolute",
+            top: "65px",
+            left: "65px",
+            backgroundColor: "#D71919",
+            padding: "8px 20px",
+            display: "flex",
+            alignItems: "center",
+          }}
+        >
+          <span
+            style={{
+              color: "#FFFFFF",
+              fontSize: "32px",
+              letterSpacing: "0.02em",
+              lineHeight: 1.1,
+            }}
+          >
+            {badge}
+          </span>
+        </div>
+
+        {/* Titular bicolor apilado */}
+        <div
+          style={{
+            position: "absolute",
+            bottom: "95px",
+            left: "65px",
+            width: "950px",
+            display: "flex",
+            flexDirection: "column",
+            gap: "6px",
+          }}
+        >
+          <span
+            style={{
+              color: "#FFFFFF",
+              fontSize: `${titleSize}px`,
+              lineHeight: 1.06,
+            }}
+          >
+            {tituloBlanco}
+          </span>
+          <span
+            style={{
+              color: "#FFD200",
+              fontSize: `${titleSize}px`,
+              lineHeight: 1.06,
+            }}
+          >
+            {tituloAmarillo}
+          </span>
+        </div>
+
+        {/* Barra decorativa roja inferior */}
+        <div
+          style={{
+            position: "absolute",
+            top: "1015px",
+            left: "65px",
+            width: "155px",
+            height: "12px",
+            backgroundColor: "#D71919",
+          }}
+        />
+      </div>
+    ),
+    {
+      width: 1080,
+      height: 1080,
+      fonts: [
+        {
+          name: "Anton",
+          data: fontData,
+          style: "normal",
+          weight: 400,
+        },
+      ],
+    }
+  );
+
+  if (sp.get("download") === "1") {
+    response.headers.set("Content-Disposition", `attachment; filename="notii-post-${id}.png"`);
+  }
+
+  return response;
+}

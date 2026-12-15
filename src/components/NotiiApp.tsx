@@ -73,6 +73,8 @@ export function NotiiApp() {
   const [summaryCat, setSummaryCat] = useState("all");
   const [posts, setPosts] = useState<PostItem[]>([]);
   const [selectedPostId, setSelectedPostId] = useState<string | null>(null);
+  const [triggerBusy, setTriggerBusy] = useState<"cycle" | "summary" | null>(null);
+  const [triggerError, setTriggerError] = useState("");
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -159,6 +161,29 @@ export function NotiiApp() {
   async function handleLogout() {
     if (!supabase) return;
     await supabase.auth.signOut();
+  }
+
+  async function triggerManual(action: "cycle" | "summary") {
+    if (!token) return;
+    setTriggerBusy(action);
+    setTriggerError("");
+    try {
+      const resp = await fetch("/api/manual/trigger", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ action }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || "Error al ejecutar prueba");
+      await loadData();
+    } catch (err) {
+      setTriggerError(err instanceof Error ? err.message : "Error inesperado");
+    } finally {
+      setTriggerBusy(null);
+    }
   }
 
   async function selectCandidate(newsItemId: string) {
@@ -296,16 +321,29 @@ export function NotiiApp() {
 
       <main className="flex-1 space-y-4 px-4 pt-4">
         <PushManager accessToken={token} />
+        {triggerError && (
+          <p className="rounded-2xl bg-red-500/15 px-3.5 py-2.5 text-xs text-red-300">
+            {triggerError}
+          </p>
+        )}
 
         {/* TAB 1: CICLO HORARIO */}
         {tab === "ciclo" && (
           <section className="space-y-4">
             {!cycle ? (
-              <div className="rounded-3xl border border-white/[0.08] bg-[#141923] p-6 text-center">
+              <div className="space-y-3 rounded-3xl border border-white/[0.08] bg-[#141923] p-6 text-center">
                 <p className="text-sm font-semibold text-white">Sin ciclo activo ahora</p>
-                <p className="mt-1 text-xs leading-relaxed text-zinc-400">
-                  Los ciclos horarios corren cada hora entre 08:00 y 19:00. Aquí verás tus 5 opciones en cuanto abra la ventana.
+                <p className="text-xs leading-relaxed text-zinc-400">
+                  Los ciclos horarios corren cada hora entre 08:00 y 19:00. Puedes lanzar uno de prueba ahora mismo.
                 </p>
+                <button
+                  type="button"
+                  disabled={triggerBusy !== null}
+                  onClick={() => triggerManual("cycle")}
+                  className="w-full rounded-2xl bg-[#D71919] py-3 text-xs font-bold text-white shadow-lg shadow-[#D71919]/25 transition active:scale-95 disabled:opacity-50"
+                >
+                  {triggerBusy === "cycle" ? "Buscando noticias..." : "Probar ciclo ahora (10 min)"}
+                </button>
               </div>
             ) : (
               <>
@@ -445,11 +483,19 @@ export function NotiiApp() {
             </div>
 
             {!summary ? (
-              <div className="rounded-3xl border border-white/[0.08] bg-[#141923] p-6 text-center">
+              <div className="space-y-3 rounded-3xl border border-white/[0.08] bg-[#141923] p-6 text-center">
                 <p className="text-sm font-semibold text-white">Aún no hay resumen de hoy</p>
-                <p className="mt-1 text-xs text-zinc-400">
-                  Se genera automáticamente cada mañana con las noticias más relevantes.
+                <p className="text-xs text-zinc-400">
+                  Se genera cada mañana automáticamente o puedes generarlo ahora mismo.
                 </p>
+                <button
+                  type="button"
+                  disabled={triggerBusy !== null}
+                  onClick={() => triggerManual("summary")}
+                  className="w-full rounded-2xl bg-[#FFD200] py-3 text-xs font-bold text-black transition active:scale-95 disabled:opacity-50"
+                >
+                  {triggerBusy === "summary" ? "Generando resumen..." : "Generar resumen ahora"}
+                </button>
               </div>
             ) : (
               <div className="space-y-3">

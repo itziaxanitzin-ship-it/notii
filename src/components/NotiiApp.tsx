@@ -76,6 +76,8 @@ export function NotiiApp() {
   const [selectedPostId, setSelectedPostId] = useState<string | null>(null);
   const [triggerBusy, setTriggerBusy] = useState<"cycle" | "summary" | null>(null);
   const [triggerError, setTriggerError] = useState("");
+  const [rerolling, setRerolling] = useState(false);
+  const [rerollMsg, setRerollMsg] = useState("");
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -207,10 +209,35 @@ export function NotiiApp() {
       if (resp.ok && data.post) {
         setActivePost(data.post);
         setSelectedPostId(data.post.id);
+        setTab("posts");
         await loadData();
       }
     } finally {
       setSelectingId(null);
+    }
+  }
+
+  async function rerollCandidates() {
+    if (!cycle || !token) return;
+    setRerolling(true);
+    setRerollMsg("");
+    try {
+      const resp = await fetch(`/api/cycles/${cycle.id}/reroll`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        setRerollMsg(data.error || "Error al buscar otras noticias.");
+        return;
+      }
+      if (data.empty) {
+        setRerollMsg(data.message || "No hay más noticias nuevas para mostrar.");
+      } else {
+        await loadData();
+      }
+    } finally {
+      setRerolling(false);
     }
   }
 
@@ -292,7 +319,7 @@ export function NotiiApp() {
     );
   }
 
-  const editingPost = posts.find((p) => p.id === selectedPostId) || activePost;
+  const editingPost = posts.find((p) => p.id === selectedPostId) || null;
   const highlights = (summary?.highlights_json || []).filter(
     (h) => summaryCat === "all" || h.category === summaryCat
   );
@@ -381,21 +408,64 @@ export function NotiiApp() {
                 </div>
 
                 {activePost && (
-                  <PostEditor
-                    post={activePost}
-                    accessToken={token}
-                    onUpdated={(u) => {
-                      setActivePost(u);
-                      setPosts((prev) => prev.map((p) => (p.id === u.id ? u : p)));
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedPostId(activePost.id);
+                      setTab("posts");
                     }}
-                  />
+                    className="flex w-full items-center gap-3 rounded-2xl border border-emerald-500/30 bg-[#141923] p-3 text-left transition active:scale-[0.99]"
+                  >
+                    {activePost.selected_image_url && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={activePost.selected_image_url}
+                        alt=""
+                        className="h-12 w-12 shrink-0 rounded-xl object-cover"
+                      />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span className="rounded bg-[#D71919] px-1.5 py-0.5 text-[10px] font-bold text-white">
+                          {activePost.badge}
+                        </span>
+                        <span className="text-[11px] font-medium text-emerald-400">
+                          Noticia elegida
+                        </span>
+                      </div>
+                      <p className="mt-1 truncate text-xs font-bold text-white">
+                        {activePost.titulo_blanco}{" "}
+                        <span className="text-[#FFD200]">{activePost.titulo_amarillo}</span>
+                      </p>
+                    </div>
+                    <span className="shrink-0 rounded-full bg-white/10 px-3 py-1.5 text-[11px] font-semibold text-white">
+                      Abrir
+                    </span>
+                  </button>
                 )}
 
                 {cycle.status === "waiting_selection" && (
-                  <div className="space-y-3">
-                    <h2 className="px-1 text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                      Candidatas más relevantes
-                    </h2>
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between px-1">
+                      <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                        Candidatas ({candidates.length})
+                      </h2>
+                      <button
+                        type="button"
+                        disabled={rerolling}
+                        onClick={rerollCandidates}
+                        className="rounded-full border border-white/15 bg-white/[0.06] px-3 py-1.5 text-[11px] font-semibold text-zinc-200 transition active:scale-95 disabled:opacity-50"
+                      >
+                        {rerolling ? "Buscando..." : "Ninguna me gusta • Buscar otras"}
+                      </button>
+                    </div>
+
+                    {rerollMsg && (
+                      <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
+                        {rerollMsg}
+                      </div>
+                    )}
+
                     {candidates.map(({ rank_order, news_items: item }) => {
                       const catStyle =
                         CATEGORY_STYLES[item.category] ||
@@ -403,7 +473,7 @@ export function NotiiApp() {
                       return (
                         <div
                           key={item.id}
-                          className="space-y-3 rounded-3xl border border-white/[0.08] bg-[#141923] p-4 shadow-lg shadow-black/25"
+                          className="space-y-2.5 rounded-2xl border border-white/[0.08] bg-[#141923] p-3.5"
                         >
                           <div className="flex items-start gap-3">
                             {item.og_image_url && (
@@ -411,10 +481,10 @@ export function NotiiApp() {
                               <img
                                 src={item.og_image_url}
                                 alt=""
-                                className="h-16 w-16 shrink-0 rounded-2xl object-cover"
+                                className="h-14 w-14 shrink-0 rounded-xl object-cover"
                               />
                             )}
-                            <div className="min-w-0 flex-1 space-y-1.5">
+                            <div className="min-w-0 flex-1 space-y-1">
                               <div className="flex items-center justify-between gap-2 text-[11px]">
                                 <span className="truncate font-bold text-[#FFD200]">
                                   #{rank_order} • {item.source_name}
@@ -431,26 +501,26 @@ export function NotiiApp() {
                             </div>
                           </div>
 
-                          <p className="text-xs leading-relaxed text-zinc-300">
+                          <p className="line-clamp-2 text-xs leading-relaxed text-zinc-400">
                             {item.summary_es || item.summary}
                           </p>
 
-                          <div className="flex items-center justify-between gap-3 pt-1">
+                          <div className="flex items-center justify-between gap-2.5">
                             <a
                               href={item.url}
                               target="_blank"
                               rel="noreferrer"
                               className="rounded-xl border border-white/10 px-3 py-2 text-xs font-medium text-zinc-300 transition active:scale-95"
                             >
-                              Leer nota
+                              Nota
                             </a>
                             <button
                               type="button"
                               disabled={selectingId === item.id}
                               onClick={() => selectCandidate(item.id)}
-                              className="flex-1 rounded-2xl bg-[#D71919] py-2.5 text-xs font-bold text-white shadow-md shadow-[#D71919]/25 transition active:scale-95 disabled:opacity-50"
+                              className="flex-1 rounded-xl bg-[#D71919] py-2 text-xs font-bold text-white transition active:scale-95 disabled:opacity-50"
                             >
-                              {selectingId === item.id ? "Generando post..." : "Elegir y crear post"}
+                              {selectingId === item.id ? "Generando..." : "Elegir noticia"}
                             </button>
                           </div>
                         </div>
@@ -541,38 +611,49 @@ export function NotiiApp() {
         {tab === "posts" && (
           <section className="space-y-4">
             {editingPost ? (
-              <PostEditor
-                post={editingPost}
-                accessToken={token}
-                onUpdated={(u) => {
-                  setPosts((prev) => prev.map((p) => (p.id === u.id ? u : p)));
-                  if (activePost?.id === u.id) setActivePost(u);
-                }}
-              />
-            ) : (
+              <div className="space-y-3">
+                <button
+                  type="button"
+                  onClick={() => setSelectedPostId(null)}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-[#141923] px-3.5 py-1.5 text-xs font-semibold text-zinc-200 transition active:scale-95"
+                >
+                  ← Volver a la lista de posts
+                </button>
+                <PostEditor
+                  post={editingPost}
+                  accessToken={token}
+                  onUpdated={(u) => {
+                    setPosts((prev) => prev.map((p) => (p.id === u.id ? u : p)));
+                    if (activePost?.id === u.id) setActivePost(u);
+                  }}
+                />
+              </div>
+            ) : posts.length === 0 ? (
               <div className="rounded-3xl border border-white/[0.08] bg-[#141923] p-6 text-center">
                 <p className="text-sm font-semibold text-white">Sin posts generados todavía</p>
                 <p className="mt-1 text-xs text-zinc-400">
                   Elige una noticia en la pestaña Ciclo para crear tu primer post 1080×1080.
                 </p>
               </div>
-            )}
-
-            {posts.length > 0 && (
+            ) : (
               <div className="space-y-2.5">
                 <h2 className="px-1 text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                  Historial reciente
+                  Tus posts ({posts.length}) • Toca uno para abrir
                 </h2>
                 {posts.map((p) => (
                   <button
                     key={p.id}
                     onClick={() => setSelectedPostId(p.id)}
-                    className={`flex w-full items-center justify-between gap-3 rounded-2xl border p-3.5 text-left transition active:scale-[0.99] ${
-                      editingPost?.id === p.id
-                        ? "border-[#FFD200] bg-[#141923]"
-                        : "border-white/[0.08] bg-[#141923]/60"
-                    }`}
+                    className="flex w-full items-center gap-3 rounded-2xl border border-white/[0.08] bg-[#141923] p-3 text-left transition active:scale-[0.99]"
                   >
+                    {p.selected_image_url && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={p.selected_image_url}
+                        alt=""
+                        className="h-12 w-12 shrink-0 rounded-xl object-cover"
+                      />
+                    )}
                     <div className="min-w-0 flex-1">
                       <span className="inline-block rounded bg-[#D71919] px-1.5 py-0.5 text-[10px] font-bold text-white">
                         {p.badge}
@@ -589,7 +670,7 @@ export function NotiiApp() {
                           : "bg-white/10 text-zinc-300"
                       }`}
                     >
-                      {p.is_copied ? "Copiado" : "Editar"}
+                      {p.is_copied ? "Copiado" : "Abrir"}
                     </span>
                   </button>
                 ))}

@@ -1,4 +1,5 @@
 import * as cheerio from "cheerio";
+import { getSupabaseAdmin } from "./supabase";
 
 export interface ImageOption {
   source: "news_og" | "tmdb_imdb" | "wikipedia" | "ai_generated" | "user_upload";
@@ -118,12 +119,62 @@ async function searchWikipediaImage(query: string): Promise<string | null> {
   }
 }
 
+async function generateGeminiNanoBananaImage(promptText: string): Promise<string | null> {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) return null;
+
+  const model = process.env.GEMINI_IMAGE_MODEL || "gemini-2.5-flash-image";
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 18000);
+    const resp = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": apiKey,
+      },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: promptText }] }],
+        generationConfig: { responseModalities: ["IMAGE"] },
+      }),
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    const parts = (data?.candidates?.[0]?.content?.parts || []) as Array<{
+      inlineData?: { mimeType?: string; data?: string };
+    }>;
+    const imgPart = parts.find((p) => p.inlineData?.data);
+    if (!imgPart?.inlineData?.data) return null;
+
+    const mimeType = imgPart.inlineData.mimeType || "image/png";
+    const ext = mimeType.includes("jpeg") ? "jpg" : "png";
+    const buffer = Buffer.from(imgPart.inlineData.data, "base64");
+    const filePath = `ai/nb-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+
+    const supabase = getSupabaseAdmin();
+    const { error } = await supabase.storage
+      .from("post-images")
+      .upload(filePath, buffer, { contentType: mimeType, upsert: true });
+
+    if (error) return null;
+    const { data: pub } = supabase.storage.from("post-images").getPublicUrl(filePath);
+    return pub.publicUrl;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Recopila TODAS las opciones de imagen disponibles para que el usuario elija:
  * 1) Noticia original (RSS / og:image)
  * 2) TMDB / IMDb (pósters y stills)
  * 3) Wikipedia
- * 4) Generada con IA (Pollinations free tier)
+ * 4) Generada con IA (Gemini Nano Banana + respaldo Pollinations)
  */
 export async function collectImageOptions(params: {
   articleUrl: string;
@@ -131,10 +182,14 @@ export async function collectImageOptions(params: {
   queryImagen: string;
   title: string;
 }): Promise<{ options: ImageOption[]; imdbId: string | null }> {
-  const [ogImg, tmdbRes, wikiImg] = await Promise.all([
+  const aiSubject = params.queryImagen || params.title;
+  const nanoPrompt = `Editorial cinematic photography, dramatic film lighting, inspired by: ${aiSubject}. Square 1:1 composition, no text, no watermarks, high contrast.`;
+
+  const [ogImg, tmdbRes, wikiImg, nanoImg] = await Promise.all([
     fetchOgImage(params.articleUrl),
-    searchTmdbImages(params.queryImagen || params.title),
-    searchWikipediaImage(params.queryImagen || params.title),
+    searchTmdbImages(aiSubject),
+    searchWikipediaImage(aiSubject),
+    generateGeminiNanoBananaImage(nanoPrompt),
   ]);
 
   const options: ImageOption[] = [];
@@ -153,14 +208,18 @@ export async function collectImageOptions(params: {
   );
   pushOpt("wikipedia", wikiImg, "Wikipedia");
 
-  const aiPrompt = encodeURIComponent(
-    `cinematic movie still, dramatic lighting, ${params.queryImagen || params.title}, 4k, no text`
-  );
-  pushOpt(
-    "ai_generated",
-    `https://image.pollinations.ai/prompt/${aiPrompt}?width=1080&height=1080&nologo=true`,
-    "Generada con IA"
-  );
+  if (nanoImg) {
+    pushOpt("ai_generated", nanoImg, "IA (Nano Banana)");
+  } else {
+    const aiPrompt = encodeURIComponent(
+      `cinematic movie still, dramatic lighting, ${aiSubject}, 4k, no text`
+    );
+    pushOpt(
+      "ai_generated",
+      `https://image.pollinations.ai/prompt/${aiPrompt}?width=1080&height=1080&nologo=true`,
+      "Generada con IA"
+    );
+  }
 
   return { options, imdbId: tmdbRes.imdbId };
 }

@@ -30,6 +30,20 @@ interface HourlyCycle {
   status: string;
   window_opens_at: string;
   window_closes_at: string;
+  selected_news_id: string | null;
+}
+
+interface CycleHistoryItem extends HourlyCycle {
+  candidates: Array<{
+    rank_order: number;
+    news_items: {
+      id: string;
+      source_name: string;
+      title: string;
+      title_es: string | null;
+      url: string;
+    };
+  }>;
 }
 
 interface DailySummary {
@@ -66,6 +80,8 @@ export function NotiiApp() {
   const [refreshMsg, setRefreshMsg] = useState("");
   const [cycle, setCycle] = useState<HourlyCycle | null>(null);
   const [candidates, setCandidates] = useState<CandidateNews[]>([]);
+  const [cycleHistory, setCycleHistory] = useState<CycleHistoryItem[]>([]);
+  const [showHistory, setShowHistory] = useState(false);
   const [activePost, setActivePost] = useState<PostItem | null>(null);
   const [selectingId, setSelectingId] = useState<string | null>(null);
   const [countdown, setCountdown] = useState("00:00");
@@ -119,6 +135,7 @@ export function NotiiApp() {
 
       setCycle(cycleRes.cycle || null);
       setCandidates(cycleRes.candidates || []);
+      setCycleHistory(cycleRes.history || []);
       setActivePost(cycleRes.post || null);
       setSummary(sumRes.summary || null);
       setPosts(postsRes.posts || []);
@@ -492,7 +509,7 @@ export function NotiiApp() {
                   </button>
                 )}
 
-                {cycle.status === "waiting_selection" && (
+                {candidates.length > 0 && (
                   <div className="space-y-2.5">
                     <div className="flex items-center justify-between px-1">
                       <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
@@ -518,10 +535,15 @@ export function NotiiApp() {
                       const catStyle =
                         CATEGORY_STYLES[item.category] ||
                         "bg-white/10 text-zinc-300 border-white/15";
+                      const isChosen = cycle.selected_news_id === item.id;
                       return (
                         <div
                           key={item.id}
-                          className="space-y-2.5 rounded-2xl border border-white/[0.08] bg-[#141923] p-3.5"
+                          className={`space-y-2.5 rounded-2xl border p-3.5 ${
+                            isChosen
+                              ? "border-emerald-500/40 bg-emerald-500/5"
+                              : "border-white/[0.08] bg-[#141923]"
+                          }`}
                         >
                           <div className="flex items-start gap-3">
                             {item.og_image_url && (
@@ -564,16 +586,71 @@ export function NotiiApp() {
                             </a>
                             <button
                               type="button"
-                              disabled={selectingId === item.id}
+                              disabled={selectingId === item.id || isChosen}
                               onClick={() => selectCandidate(item.id)}
-                              className="flex-1 rounded-xl bg-[#D71919] py-2 text-xs font-bold text-white transition active:scale-95 disabled:opacity-50"
+                              className={`flex-1 rounded-xl py-2 text-xs font-bold transition active:scale-95 disabled:opacity-70 ${
+                                isChosen
+                                  ? "bg-emerald-600 text-white"
+                                  : "bg-[#D71919] text-white"
+                              }`}
                             >
-                              {selectingId === item.id ? "Generando..." : "Elegir noticia"}
+                              {isChosen
+                                ? "Elegida ✓"
+                                : selectingId === item.id
+                                ? "Generando..."
+                                : cycle.selected_news_id
+                                ? "Cambiar a esta"
+                                : "Elegir noticia"}
                             </button>
                           </div>
                         </div>
                       );
                     })}
+                  </div>
+                )}
+
+                {cycleHistory.length > 0 && (
+                  <div className="space-y-2 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowHistory((v) => !v)}
+                      className="flex w-full items-center justify-between rounded-2xl border border-white/[0.08] bg-[#141923] px-4 py-3 text-xs font-semibold text-zinc-300"
+                    >
+                      <span>Historial de ciclos anteriores ({cycleHistory.length})</span>
+                      <span>{showHistory ? "Ocultar" : "Ver"}</span>
+                    </button>
+
+                    {showHistory && (
+                      <div className="space-y-2.5">
+                        {cycleHistory.map((h) => (
+                          <div
+                            key={h.id}
+                            className="space-y-1.5 rounded-2xl border border-white/[0.08] bg-[#141923]/70 p-3.5"
+                          >
+                            <div className="flex items-center justify-between text-[11px] text-zinc-400">
+                              <span className="font-bold text-white">
+                                Ciclo {String(h.cycle_hour).padStart(2, "0")}:00
+                              </span>
+                              <span>{h.status}</span>
+                            </div>
+                            <ul className="space-y-1 text-xs">
+                              {h.candidates.map((c) => {
+                                const picked = h.selected_news_id === c.news_items.id;
+                                return (
+                                  <li
+                                    key={c.news_items.id}
+                                    className={picked ? "font-semibold text-emerald-400" : "text-zinc-400"}
+                                  >
+                                    {picked ? "✓ " : "• "}
+                                    {c.news_items.title_es || c.news_items.title}
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
               </>

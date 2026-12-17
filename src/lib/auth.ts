@@ -1,11 +1,21 @@
 import { NextRequest } from "next/server";
+import { timingSafeEqual } from "node:crypto";
 import { getSupabaseAdmin } from "./supabase";
+
+function safeEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) return false;
+  return timingSafeEqual(bufA, bufB);
+}
 
 export function verifyCronSecret(req: NextRequest): boolean {
   const secret = process.env.CRON_SECRET?.trim();
   if (!secret) return false;
-  const authHeader = req.headers.get("authorization") || "";
-  return authHeader === `Bearer ${secret}`;
+  const authHeader = (req.headers.get("authorization") || "").trim();
+  if (safeEqual(authHeader, `Bearer ${secret}`)) return true;
+  const querySecret = (req.nextUrl.searchParams.get("secret") || "").trim();
+  return Boolean(querySecret) && safeEqual(querySecret, secret);
 }
 
 export async function getAuthenticatedUser(req: NextRequest) {

@@ -60,3 +60,5 @@ export async function POST(req: NextRequest) {
 
   return NextResponse.json({ ok: true, dateStr, highlights: summaryResult.highlights_json.length });
 }
+
+export { POST as GET };

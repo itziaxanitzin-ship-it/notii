@@ -16,6 +16,10 @@ export const metadata: Metadata = {
   title: "Notii — Cine & Geek",
   description: "Resumen diario de noticias de cine y mundo geek + generador horario de posts.",
   manifest: "/manifest.json",
+  icons: {
+    icon: "/icon-192.png",
+    apple: "/apple-touch-icon.png",
+  },
   appleWebApp: {
     capable: true,
     statusBarStyle: "black",

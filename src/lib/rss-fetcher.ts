@@ -9,7 +9,7 @@ interface RssItemExtra {
 }
 
 const parser = new Parser<Record<string, unknown>, RssItemExtra>({
-  timeout: 12000,
+  timeout: 4000,
   headers: { "User-Agent": "Mozilla/5.0 (compatible; NotiiBot/1.0)" },
   customFields: {
     item: ["media:content", "media:thumbnail"],

@@ -113,3 +113,5 @@ export async function POST(req: NextRequest) {
     pushResult,
   });
 }
+
+export { POST as GET };

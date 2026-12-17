@@ -44,11 +44,11 @@ export function PostEditor({
   const [copied, setCopied] = useState(false);
   const [feedback, setFeedback] = useState("");
 
-  const renderUrl = `/api/posts/${post.id}/render?badge=${encodeURIComponent(
-    badge
-  )}&blanco=${encodeURIComponent(blanco)}&amarillo=${encodeURIComponent(
-    amarillo
-  )}&img=${encodeURIComponent(selectedImg)}`;
+  const renderUrl = `/api/posts/${post.id}/render?token=${encodeURIComponent(
+    accessToken
+  )}&badge=${encodeURIComponent(badge)}&blanco=${encodeURIComponent(
+    blanco
+  )}&amarillo=${encodeURIComponent(amarillo)}&img=${encodeURIComponent(selectedImg)}`;
 
   async function saveChanges(overrides?: Partial<PostItem>) {
     setSaving(true);

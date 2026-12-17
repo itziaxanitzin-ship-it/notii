@@ -18,23 +18,34 @@ export function verifyCronSecret(req: NextRequest): boolean {
   return Boolean(querySecret) && safeEqual(querySecret, secret);
 }
 
-export async function getAuthenticatedUser(req: NextRequest) {
-  const authHeader = req.headers.get("authorization") || "";
-  const token = authHeader.replace(/^Bearer\s+/i, "").trim();
-  if (!token) return null;
-
-  const supabase = getSupabaseAdmin();
-  const { data, error } = await supabase.auth.getUser(token);
-  if (error || !data.user) return null;
+export async function getUserFromToken(token: string) {
+  const cleanToken = token.trim();
+  if (!cleanToken) return null;
 
   const allowed = (process.env.ALLOWED_USER_EMAILS || "")
     .split(",")
     .map((e) => e.trim().toLowerCase())
     .filter(Boolean);
 
-  if (allowed.length > 0 && !allowed.includes((data.user.email || "").toLowerCase())) {
+  // Fail-closed: si no hay correos configurados en ALLOWED_USER_EMAILS, nadie entra
+  if (allowed.length === 0) {
+    console.warn("ALLOWED_USER_EMAILS vacío: acceso bloqueado por seguridad.");
+    return null;
+  }
+
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase.auth.getUser(cleanToken);
+  if (error || !data.user) return null;
+
+  if (!allowed.includes((data.user.email || "").toLowerCase())) {
     return null;
   }
 
   return data.user;
+}
+
+export async function getAuthenticatedUser(req: NextRequest) {
+  const authHeader = req.headers.get("authorization") || "";
+  const token = authHeader.replace(/^Bearer\s+/i, "").trim();
+  return getUserFromToken(token);
 }

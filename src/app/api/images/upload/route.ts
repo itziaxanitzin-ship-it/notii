@@ -14,15 +14,32 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Falta file o postId" }, { status: 400 });
   }
 
+  const MAX_BYTES = 5 * 1024 * 1024; // 5 MB
+  if (file.size > MAX_BYTES) {
+    return NextResponse.json({ error: "La imagen supera el límite de 5 MB." }, { status: 400 });
+  }
+
+  const ALLOWED_TYPES: Record<string, string> = {
+    "image/jpeg": "jpg",
+    "image/png": "png",
+    "image/webp": "webp",
+  };
+  const safeExt = ALLOWED_TYPES[file.type];
+  if (!safeExt) {
+    return NextResponse.json(
+      { error: "Formato no permitido. Usa JPG, PNG o WebP." },
+      { status: 400 }
+    );
+  }
+
   const supabase = getSupabaseAdmin();
-  const ext = (file.name.split(".").pop() || "jpg").replace(/[^a-z0-9]/gi, "");
-  const filePath = `uploads/${postId}-${Date.now()}.${ext}`;
+  const filePath = `uploads/${postId}-${Date.now()}.${safeExt}`;
   const buffer = Buffer.from(await file.arrayBuffer());
 
   const { error: uploadErr } = await supabase.storage
     .from("post-images")
     .upload(filePath, buffer, {
-      contentType: file.type || "image/jpeg",
+      contentType: file.type,
       upsert: true,
     });
 

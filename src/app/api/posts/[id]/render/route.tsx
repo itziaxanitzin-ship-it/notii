@@ -3,6 +3,7 @@ import { NextRequest } from "next/server";
 import fs from "node:fs";
 import path from "node:path";
 import { getSupabaseAdmin } from "@/lib/supabase";
+import { getUserFromToken } from "@/lib/auth";
 
 let cachedFont: Buffer | null = null;
 function getAntonFont(): Buffer {
@@ -24,12 +25,20 @@ export async function GET(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
+  const sp = req.nextUrl.searchParams;
+  const authHeader = req.headers.get("authorization") || "";
+  const token = sp.get("token") || authHeader.replace(/^Bearer\s+/i, "").trim();
+  const user = await getUserFromToken(token);
+  if (!user) {
+    return new Response("No autorizado", { status: 401 });
+  }
+
   const { id } = await context.params;
   const supabase = getSupabaseAdmin();
 
   const { data: post } = await supabase
     .from("posts")
-    .select("badge, titulo_blanco, titulo_amarillo, selected_image_url")
+    .select("badge, titulo_blanco, titulo_amarillo, selected_image_url, image_options_json")
     .eq("id", id)
     .single();
 
@@ -37,11 +46,23 @@ export async function GET(
     return new Response("Post no encontrado", { status: 404 });
   }
 
-  const sp = req.nextUrl.searchParams;
   const badge = (sp.get("badge") || post.badge || "NOTICIA").toUpperCase();
   const tituloBlanco = (sp.get("blanco") || post.titulo_blanco || "").toUpperCase();
   const tituloAmarillo = (sp.get("amarillo") || post.titulo_amarillo || "").toUpperCase();
-  const imageUrl = sp.get("img") || post.selected_image_url || "";
+
+  // Validar que img solo use URLs https:// guardadas en el propio post (evita SSRF)
+  const allowedUrls = new Set<string>();
+  if (post.selected_image_url) allowedUrls.add(post.selected_image_url);
+  if (Array.isArray(post.image_options_json)) {
+    for (const opt of post.image_options_json as Array<{ url?: string }>) {
+      if (opt?.url) allowedUrls.add(opt.url);
+    }
+  }
+  const requestedImg = sp.get("img") || "";
+  const candidateImg = requestedImg && allowedUrls.has(requestedImg)
+    ? requestedImg
+    : post.selected_image_url || "";
+  const imageUrl = candidateImg.startsWith("https://") ? candidateImg : "";
 
   const fontData = getAntonFont();
   const titleSize = estimateFontSize(tituloBlanco, tituloAmarillo);

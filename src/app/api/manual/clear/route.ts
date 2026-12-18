@@ -8,6 +8,12 @@ export async function POST(req: NextRequest) {
 
   const body = await req.json().catch(() => ({}));
   const target = body.target === "post" ? "post" : "all";
+  if (target !== "post" && body.confirm !== "BORRAR TODO") {
+    return NextResponse.json(
+      { error: "Falta confirmación explícita: envía confirm: 'BORRAR TODO'." },
+      { status: 400 }
+    );
+  }
   const supabase = getSupabaseAdmin();
 
   if (target === "post") {

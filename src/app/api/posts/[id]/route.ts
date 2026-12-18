@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAuthenticatedUser } from "@/lib/auth";
 import { getSupabaseAdmin } from "@/lib/supabase";
+import { isValidImageUrl } from "@/lib/validators";
 
 export async function PATCH(
   req: NextRequest,
@@ -26,6 +27,18 @@ export async function PATCH(
   const updates: Record<string, unknown> = {};
   for (const key of allowedFields) {
     if (key in body) updates[key] = body[key];
+  }
+
+  if (
+    "selected_image_url" in updates &&
+    updates.selected_image_url !== null &&
+    updates.selected_image_url !== "" &&
+    !isValidImageUrl(updates.selected_image_url)
+  ) {
+    return NextResponse.json(
+      { error: "URL de imagen no permitida. Debe ser HTTPS pública." },
+      { status: 400 }
+    );
   }
 
   if (Object.keys(updates).length === 0) {

@@ -13,9 +13,7 @@ export function verifyCronSecret(req: NextRequest): boolean {
   const secret = process.env.CRON_SECRET?.trim();
   if (!secret) return false;
   const authHeader = (req.headers.get("authorization") || "").trim();
-  if (safeEqual(authHeader, `Bearer ${secret}`)) return true;
-  const querySecret = (req.nextUrl.searchParams.get("secret") || "").trim();
-  return Boolean(querySecret) && safeEqual(querySecret, secret);
+  return safeEqual(authHeader, `Bearer ${secret}`);
 }
 
 export async function getUserFromToken(token: string) {

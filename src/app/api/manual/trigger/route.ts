@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAuthenticatedUser } from "@/lib/auth";
 import { ingestRssFeeds } from "@/lib/rss-fetcher";
-import { generateDailySummary, proposeOptions } from "@/lib/gemini";
+import { generateDailySummary } from "@/lib/gemini";
+import { populateCycleCandidates } from "@/lib/cycles";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import { getLocalDateParts } from "@/lib/time";
 
@@ -59,20 +60,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "No hay noticias nuevas en los feeds RSS." }, { status: 404 });
   }
 
-  const { options, geminiError } = await proposeOptions(
-    candidates.map((c) => ({
-      id: c.id,
-      source: c.source_name,
-      title: c.title,
-      summary: c.summary,
-      link: c.url,
-      category: c.category,
-      relevance_score: c.relevance_score,
-    })),
-    5,
-    []
-  );
-
   const now = new Date();
   const closesAt = new Date(now.getTime() + 10 * 60_000);
 
@@ -95,29 +82,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: cycleErr?.message || "Error creando ciclo" }, { status: 500 });
   }
 
-  await supabase.from("cycle_candidates").delete().eq("cycle_id", cycle.id);
-
-  const candidateRows = [];
-  for (let i = 0; i < options.length; i++) {
-    const opt = options[i];
-    const article = candidates[opt.index];
-    if (!article) continue;
-
-    await supabase
-      .from("news_items")
-      .update({ title_es: opt.titulo_es, summary_es: opt.resumen_es })
-      .eq("id", article.id);
-
-    candidateRows.push({
-      cycle_id: cycle.id,
-      news_item_id: article.id,
-      rank_order: i + 1,
-    });
-  }
-
-  if (candidateRows.length > 0) {
-    await supabase.from("cycle_candidates").insert(candidateRows);
-  }
+  const { geminiError } = await populateCycleCandidates(cycle.id, candidates, [], 5);
 
   return NextResponse.json({
     ok: true,

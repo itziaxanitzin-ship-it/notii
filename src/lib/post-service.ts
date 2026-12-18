@@ -1,6 +1,7 @@
 import { getSupabaseAdmin } from "./supabase";
 import { writePostDraft } from "./gemini";
 import { collectImageOptions } from "./image-finder";
+import { resolveGoogleNewsUrl } from "./google-news";
 
 /**
  * Crea un post completo (copy + titular bicolor + opciones de imagen)
@@ -27,8 +28,10 @@ export async function createPostForCycle(cycleId: string | null, newsItemId: str
     resumen_es: article.summary_es,
   });
 
+  const resolvedArticleUrl = await resolveGoogleNewsUrl(article.url);
+
   const { options, imdbId } = await collectImageOptions({
-    articleUrl: article.url,
+    articleUrl: resolvedArticleUrl,
     rssImageUrl: article.og_image_url,
     queryImagen: draft.query_imagen,
     title: article.title,

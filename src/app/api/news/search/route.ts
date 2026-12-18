@@ -4,6 +4,7 @@ import * as cheerio from "cheerio";
 import { getAuthenticatedUser } from "@/lib/auth";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import { cleanTrackingUrl } from "@/lib/filters";
+import { resolveGoogleNewsUrl } from "@/lib/google-news";
 
 interface RssExtra {
   "media:content"?: { $?: { url?: string } } | Array<{ $?: { url?: string } }>;
@@ -187,25 +188,28 @@ export async function GET(req: NextRequest) {
     )}&hl=es-419&gl=MX&ceid=MX:es-419`;
 
     const feed = await parser.parseURL(gnewsUrl);
-    const gnewsItems = (feed.items || [])
-      .slice(0, 10)
-      .map((item) => {
-        const rawSource = (item as unknown as { source?: { _?: string } | string }).source;
-        const sourceLabel =
-          typeof rawSource === "string"
-            ? rawSource
-            : rawSource?._ || item.creator || "Google News";
-        return {
-          source_name: sourceLabel,
-          title: stripHtml(item.title || ""),
-          url: cleanTrackingUrl(item.link || ""),
-          summary: stripHtml(item.contentSnippet || item.summary || "").slice(0, 450),
-          category: "general",
-          relevance_score: 4,
-          published_at: item.isoDate ? new Date(item.isoDate).toISOString() : new Date().toISOString(),
-        };
-      })
-      .filter((it) => it.title && it.url);
+    const rawItems = (feed.items || []).slice(0, 10);
+    const gnewsItems = (
+      await Promise.all(
+        rawItems.map(async (item) => {
+          const rawSource = (item as unknown as { source?: { _?: string } | string }).source;
+          const sourceLabel =
+            typeof rawSource === "string"
+              ? rawSource
+              : rawSource?._ || item.creator || "Google News";
+          const resolvedUrl = await resolveGoogleNewsUrl(cleanTrackingUrl(item.link || ""));
+          return {
+            source_name: sourceLabel,
+            title: stripHtml(item.title || ""),
+            url: resolvedUrl,
+            summary: stripHtml(item.contentSnippet || item.summary || "").slice(0, 450),
+            category: "general",
+            relevance_score: 4,
+            published_at: item.isoDate ? new Date(item.isoDate).toISOString() : new Date().toISOString(),
+          };
+        })
+      )
+    ).filter((it) => it.title && it.url);
 
     if (gnewsItems.length > 0) {
       await supabase

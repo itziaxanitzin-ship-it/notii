@@ -180,12 +180,47 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  // 2. Buscar en la base de datos por palabra clave principal y filtrar todas las palabras
+  // 2. Complementar también con Google News RSS (para noticias más viejas o fuera del top 30)
+  try {
+    const gnewsUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(
+      `${q} (cine OR pelicula OR serie OR marvel OR dc OR movie OR film)`
+    )}&hl=es-419&gl=MX&ceid=MX:es-419`;
+
+    const feed = await parser.parseURL(gnewsUrl);
+    const gnewsItems = (feed.items || [])
+      .slice(0, 10)
+      .map((item) => {
+        const rawSource = (item as unknown as { source?: { _?: string } | string }).source;
+        const sourceLabel =
+          typeof rawSource === "string"
+            ? rawSource
+            : rawSource?._ || item.creator || "Google News";
+        return {
+          source_name: sourceLabel,
+          title: stripHtml(item.title || ""),
+          url: cleanTrackingUrl(item.link || ""),
+          summary: stripHtml(item.contentSnippet || item.summary || "").slice(0, 450),
+          category: "general",
+          relevance_score: 4,
+          published_at: item.isoDate ? new Date(item.isoDate).toISOString() : new Date().toISOString(),
+        };
+      })
+      .filter((it) => it.title && it.url);
+
+    if (gnewsItems.length > 0) {
+      await supabase
+        .from("news_items")
+        .upsert(gnewsItems, { onConflict: "url", ignoreDuplicates: true });
+    }
+  } catch {
+    // Si Google News falla, seguimos con los resultados de fuentes oficiales
+  }
+
+  // 3. Buscar en la base de datos por palabra clave principal y filtrar todas las palabras
   const mainWord = (words[0] || q).replace(/[%_,()]/g, " ").trim();
   const { data: dbRows } = await supabase
     .from("news_items")
     .select("id, source_name, title, title_es, summary, summary_es, url, og_image_url, category, published_at")
-    .neq("source_name", "Google News")
     .or(`title.ilike.%${mainWord}%,title_es.ilike.%${mainWord}%,summary.ilike.%${mainWord}%,summary_es.ilike.%${mainWord}%,url.ilike.%${mainWord}%`)
     .order("published_at", { ascending: false, nullsFirst: false })
     .limit(40);

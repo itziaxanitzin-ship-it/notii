@@ -231,7 +231,13 @@ export function NotiiApp() {
         },
         body: JSON.stringify({ newsItemId }),
       });
-      const data = await resp.json();
+      const rawText = await resp.text();
+      let data: { error?: string; post?: PostItem } = {};
+      try {
+        data = JSON.parse(rawText);
+      } catch {
+        data = { error: `Error del servidor (HTTP ${resp.status})` };
+      }
       if (!resp.ok) {
         setTriggerError(data.error || "No se pudo crear el post.");
         return;
@@ -443,7 +449,7 @@ export function NotiiApp() {
       {/* Header iOS con Safe Area */}
       <header className="sticky top-0 z-20 flex items-center justify-between border-b border-white/[0.08] bg-[#0B0E14]/90 px-4 pb-3 pt-[max(12px,env(safe-area-inset-top))] backdrop-blur-xl">
         <div className="flex items-center gap-2.5">
-          <span className="rounded-md bg-[#D71919] px-2.5 py-1 text-xs font-black tracking-wider text-white">
+          <span className="rounded-none bg-[#D71919] px-2.5 py-1 text-xs font-black tracking-wider text-white">
             NOTII
           </span>
           <span className="text-xs font-medium text-zinc-400">Cine • Indie • Geek</span>
@@ -482,7 +488,7 @@ export function NotiiApp() {
                 type="button"
                 disabled={triggerBusy !== null}
                 onClick={() => triggerManual("cycle")}
-                className="flex-1 rounded-2xl bg-[#D71919] py-2.5 text-xs font-bold text-white shadow-md shadow-[#D71919]/25 transition active:scale-95 disabled:opacity-50"
+                className="flex-1 rounded-full bg-[#D71919] py-2.5 text-xs font-bold text-white shadow-md shadow-[#D71919]/25 transition active:scale-95 disabled:opacity-50"
               >
                 {triggerBusy === "cycle" ? "Buscando noticias..." : "Probar ciclo ahora"}
               </button>
@@ -490,7 +496,7 @@ export function NotiiApp() {
                 type="button"
                 disabled={clearing}
                 onClick={() => clearData("all")}
-                className="rounded-2xl border border-white/10 bg-[#141923] px-3.5 py-2.5 text-xs font-semibold text-zinc-300 transition active:scale-95 disabled:opacity-50"
+                className="rounded-full border border-white/15 bg-[#141923] px-3.5 py-2.5 text-xs font-semibold text-zinc-300 transition active:scale-95 disabled:opacity-50"
               >
                 {clearing ? "Borrando..." : "Borrar noticias"}
               </button>
@@ -505,12 +511,12 @@ export function NotiiApp() {
                   if (!e.target.value.trim()) setSearchResults(null);
                 }}
                 placeholder="Buscar noticia oficial (ej. Superman, A24)..."
-                className="flex-1 rounded-2xl border border-white/10 bg-[#141923] px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#FFD200]/70"
+                className="flex-1 rounded-full border border-white/10 bg-[#141923] px-4 py-2.5 text-sm text-white outline-none focus:border-[#FFD200]/70"
               />
               <button
                 type="submit"
                 disabled={searching || searchQuery.trim().length < 2}
-                className="shrink-0 rounded-2xl bg-[#FFD200] px-4 py-2.5 text-xs font-bold text-black transition active:scale-95 disabled:opacity-50"
+                className="shrink-0 rounded-full bg-[#FFD200] px-4 py-2.5 text-xs font-bold text-black transition active:scale-95 disabled:opacity-50"
               >
                 {searching ? "..." : "Buscar"}
               </button>
@@ -704,7 +710,7 @@ export function NotiiApp() {
                                   #{rank_order} • {item.source_name}
                                 </span>
                                 <span
-                                  className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase ${catStyle}`}
+                                  className={`shrink-0 rounded-none border px-2 py-0.5 text-[10px] font-semibold uppercase ${catStyle}`}
                                 >
                                   {item.category}
                                 </span>
@@ -724,7 +730,7 @@ export function NotiiApp() {
                               href={item.url}
                               target="_blank"
                               rel="noreferrer"
-                              className="rounded-xl border border-white/10 px-3 py-2 text-xs font-medium text-zinc-300 transition active:scale-95"
+                              className="rounded-full border border-white/15 px-3.5 py-2 text-xs font-medium text-zinc-300 transition active:scale-95"
                             >
                               Nota
                             </a>
@@ -732,12 +738,12 @@ export function NotiiApp() {
                               type="button"
                               disabled={selectingId === item.id || isChosen}
                               onClick={() => selectCandidate(item.id)}
-                              className={`flex-1 rounded-xl py-2 text-xs font-bold transition ${
+                              className={`flex-1 py-2 text-xs font-bold transition ${
                                 isChosen
-                                  ? "cursor-default border border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
+                                  ? "cursor-default rounded-none border border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
                                   : selectingId === item.id
-                                  ? "cursor-wait bg-[#D71919]/50 text-white/70"
-                                  : "bg-[#D71919] text-white shadow-md shadow-[#D71919]/25 active:scale-95"
+                                  ? "cursor-wait rounded-full bg-[#D71919]/50 text-white/70"
+                                  : "rounded-full bg-[#D71919] text-white shadow-md shadow-[#D71919]/25 active:scale-95"
                               }`}
                             >
                               {isChosen
@@ -873,7 +879,7 @@ export function NotiiApp() {
                       <div className="flex items-center justify-between text-[11px]">
                         <span className="font-bold text-[#FFD200]">{h.source}</span>
                         <span
-                          className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase ${catStyle}`}
+                          className={`rounded-none border px-2 py-0.5 text-[10px] font-semibold uppercase ${catStyle}`}
                         >
                           {h.category}
                         </span>

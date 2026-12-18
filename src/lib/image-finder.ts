@@ -1,5 +1,4 @@
 import * as cheerio from "cheerio";
-import { getSupabaseAdmin } from "./supabase";
 
 export interface ImageOption {
   source: "news_og" | "tmdb_imdb" | "wikipedia" | "ai_generated" | "user_upload";
@@ -11,13 +10,20 @@ const HEADERS = {
   "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36",
 };
 
+async function fetchWithTimeout(url: string, init?: RequestInit, timeoutMs = 4500): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function fetchOgImage(articleUrl: string): Promise<string | null> {
   if (!articleUrl || articleUrl.includes("news.google.com")) return null;
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8000);
-    const resp = await fetch(articleUrl, { headers: HEADERS, signal: controller.signal });
-    clearTimeout(timer);
+    const resp = await fetchWithTimeout(articleUrl, { headers: HEADERS }, 4500);
     if (!resp.ok) return null;
 
     const html = await resp.text();
@@ -43,7 +49,7 @@ async function searchTmdbImages(query: string): Promise<{ urls: string[]; imdbId
     url.searchParams.set("query", query);
     url.searchParams.set("language", "en-US");
 
-    const resp = await fetch(url.toString());
+    const resp = await fetchWithTimeout(url.toString(), undefined, 4500);
     if (!resp.ok) return { urls: [], imdbId: null };
     const data = await resp.json();
     const results = (data.results || []) as Array<{
@@ -64,8 +70,10 @@ async function searchTmdbImages(query: string): Promise<{ urls: string[]; imdbId
 
       if (!imdbId && (item.media_type === "movie" || item.media_type === "tv")) {
         try {
-          const extResp = await fetch(
-            `https://api.themoviedb.org/3/${item.media_type}/${item.id}/external_ids?api_key=${apiKey}`
+          const extResp = await fetchWithTimeout(
+            `https://api.themoviedb.org/3/${item.media_type}/${item.id}/external_ids?api_key=${apiKey}`,
+            undefined,
+            3000
           );
           if (extResp.ok) {
             const extData = await extResp.json();
@@ -96,9 +104,11 @@ async function searchWikipediaImage(query: string): Promise<string | null> {
     url.searchParams.set("piprop", "thumbnail");
     url.searchParams.set("pithumbsize", "1280");
 
-    const resp = await fetch(url.toString(), {
-      headers: { "User-Agent": "NotiiBot/1.0 (uso personal no comercial)" },
-    });
+    const resp = await fetchWithTimeout(
+      url.toString(),
+      { headers: { "User-Agent": "NotiiBot/1.0 (uso personal no comercial)" } },
+      4500
+    );
     if (!resp.ok) return null;
     const data = await resp.json();
     const pages = Object.values(data?.query?.pages || {}) as Array<{
@@ -119,75 +129,11 @@ async function searchWikipediaImage(query: string): Promise<string | null> {
   }
 }
 
-async function generateGeminiNanoBananaImage(promptText: string): Promise<string | null> {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) return null;
-
-  const models = process.env.GEMINI_IMAGE_MODEL?.trim()
-    ? [process.env.GEMINI_IMAGE_MODEL.trim()]
-    : ["gemini-3.1-flash-lite-image", "gemini-nano-banana-2.1", "gemini-2.5-flash-image"];
-
-  for (const model of models) {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
-    try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 18000);
-      const resp = await fetch(url, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": apiKey,
-        },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: promptText }] }],
-          generationConfig: { responseModalities: ["IMAGE"] },
-        }),
-        signal: controller.signal,
-      });
-      clearTimeout(timer);
-
-      if (!resp.ok) {
-        const errTxt = await resp.text().catch(() => "");
-        console.warn(`Nano Banana (${model}) HTTP ${resp.status}: ${errTxt.slice(0, 150)}`);
-        continue;
-      }
-
-      const data = await resp.json();
-      const parts = (data?.candidates?.[0]?.content?.parts || []) as Array<{
-        inlineData?: { mimeType?: string; data?: string };
-      }>;
-      const imgPart = parts.find((p) => p.inlineData?.data);
-      if (!imgPart?.inlineData?.data) continue;
-
-      const mimeType = imgPart.inlineData.mimeType || "image/png";
-      const ext = mimeType.includes("jpeg") ? "jpg" : "png";
-      const buffer = Buffer.from(imgPart.inlineData.data, "base64");
-      const filePath = `ai/nb-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
-
-      const supabase = getSupabaseAdmin();
-      const { error } = await supabase.storage
-        .from("post-images")
-        .upload(filePath, buffer, { contentType: mimeType, upsert: true });
-
-      if (error) {
-        console.warn("Error subiendo imagen Nano Banana a Supabase:", error.message);
-        return null;
-      }
-      const { data: pub } = supabase.storage.from("post-images").getPublicUrl(filePath);
-      return pub.publicUrl;
-    } catch (err) {
-      console.warn(`Nano Banana (${model}) error:`, err);
-    }
-  }
-  return null;
-}
-
 /**
- * Recopila TODAS las opciones de imagen disponibles para que el usuario elija:
+ * Recopila todas las opciones de imagen rápidas disponibles:
  * 1) Noticia original (RSS / og:image)
  * 2) TMDB / IMDb (pósters y stills)
  * 3) Wikipedia
- * 4) Generada con IA (Gemini Nano Banana)
  */
 export async function collectImageOptions(params: {
   articleUrl: string;
@@ -195,14 +141,12 @@ export async function collectImageOptions(params: {
   queryImagen: string;
   title: string;
 }): Promise<{ options: ImageOption[]; imdbId: string | null }> {
-  const aiSubject = params.queryImagen || params.title;
-  const nanoPrompt = `Editorial cinematic photography, dramatic film lighting, inspired by: ${aiSubject}. Square 1:1 composition, no text, no watermarks, high contrast.`;
+  const subject = params.queryImagen || params.title;
 
-  const [ogImg, tmdbRes, wikiImg, nanoImg] = await Promise.all([
+  const [ogImg, tmdbRes, wikiImg] = await Promise.all([
     fetchOgImage(params.articleUrl),
-    searchTmdbImages(aiSubject),
-    searchWikipediaImage(aiSubject),
-    generateGeminiNanoBananaImage(nanoPrompt),
+    searchTmdbImages(subject),
+    searchWikipediaImage(subject),
   ]);
 
   const options: ImageOption[] = [];
@@ -220,7 +164,6 @@ export async function collectImageOptions(params: {
     pushOpt("tmdb_imdb", u, idx === 0 ? "TMDB / IMDb (Principal)" : `TMDB / IMDb (#${idx + 1})`)
   );
   pushOpt("wikipedia", wikiImg, "Wikipedia");
-  pushOpt("ai_generated", nanoImg, "IA (Nano Banana)");
 
   return { options, imdbId: tmdbRes.imdbId };
 }

@@ -708,7 +708,7 @@ export function PostEditor({
                 key={val}
                 type="button"
                 onClick={() => setTextAlign(val)}
-                className={`rounded-xl py-1.5 text-xs font-semibold transition active:scale-95 ${
+                className={`rounded-full py-1.5 text-xs font-semibold transition active:scale-95 ${
                   textAlign === val
                     ? "bg-white text-black"
                     : "border border-white/10 bg-white/5 text-zinc-300"
@@ -757,14 +757,14 @@ export function PostEditor({
               <button
                 type="button"
                 onClick={() => setFontSize((s) => (s === 0 ? 58 : Math.max(32, s - 4)))}
-                className="rounded-lg border border-white/15 bg-white/10 px-2.5 py-1 text-xs font-bold text-white active:scale-95"
+                className="rounded-full border border-white/15 bg-white/10 px-3 py-1 text-xs font-bold text-white active:scale-95"
               >
                 -
               </button>
               <button
                 type="button"
                 onClick={() => setFontSize((s) => (s === 0 ? 66 : Math.min(88, s + 4)))}
-                className="rounded-lg border border-white/15 bg-white/10 px-2.5 py-1 text-xs font-bold text-white active:scale-95"
+                className="rounded-full border border-white/15 bg-white/10 px-3 py-1 text-xs font-bold text-white active:scale-95"
               >
                 +
               </button>
@@ -772,7 +772,7 @@ export function PostEditor({
                 <button
                   type="button"
                   onClick={() => setFontSize(0)}
-                  className="rounded-lg border border-white/15 px-2 py-1 text-[11px] text-zinc-300 active:scale-95"
+                  className="rounded-full border border-white/15 px-3 py-1 text-[11px] text-zinc-300 active:scale-95"
                 >
                   Auto
                 </button>
@@ -813,7 +813,7 @@ export function PostEditor({
           type="button"
           onClick={() => saveChanges()}
           disabled={saving}
-          className={`rounded-2xl border py-3 text-xs font-semibold transition ${
+          className={`rounded-full border py-3 text-xs font-semibold transition ${
             saving
               ? "cursor-wait border-white/5 bg-white/5 text-zinc-500"
               : "border-white/15 bg-white/10 text-white active:scale-95"
@@ -824,14 +824,14 @@ export function PostEditor({
         <button
           type="button"
           onClick={copyPostText}
-          className="rounded-2xl bg-[#FFD200] py-3 text-xs font-bold text-black shadow-md shadow-[#FFD200]/20 transition active:scale-95"
+          className="rounded-full bg-[#FFD200] py-3 text-xs font-bold text-black shadow-md shadow-[#FFD200]/20 transition active:scale-95"
         >
           {copied ? "¡Copiado!" : "Copiar texto"}
         </button>
         <button
           type="button"
           onClick={downloadImage}
-          className="rounded-2xl bg-[#D71919] py-3 text-xs font-bold text-white shadow-lg shadow-[#D71919]/25 transition active:scale-95"
+          className="rounded-full bg-[#D71919] py-3 text-xs font-bold text-white shadow-lg shadow-[#D71919]/25 transition active:scale-95"
         >
           Guardar foto
         </button>

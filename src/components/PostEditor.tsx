@@ -39,6 +39,10 @@ export function PostEditor({
   const [selectedImg, setSelectedImg] = useState(post.selected_image_url || "");
   const [imgSource, setImgSource] = useState(post.image_source || "");
   const [options, setOptions] = useState<ImageOption[]>(post.image_options_json || []);
+  const [yellowShadow, setYellowShadow] = useState(true);
+  const [isItalic, setIsItalic] = useState(false);
+  const [isBold, setIsBold] = useState(false);
+  const [fontSize, setFontSize] = useState<number>(0); // 0 = automático
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -48,7 +52,11 @@ export function PostEditor({
     accessToken
   )}&badge=${encodeURIComponent(badge)}&blanco=${encodeURIComponent(
     blanco
-  )}&amarillo=${encodeURIComponent(amarillo)}&img=${encodeURIComponent(selectedImg)}`;
+  )}&amarillo=${encodeURIComponent(amarillo)}&img=${encodeURIComponent(
+    selectedImg
+  )}&shadow=${yellowShadow ? "1" : "0"}&italic=${isItalic ? "1" : "0"}&bold=${
+    isBold ? "1" : "0"
+  }${fontSize > 0 ? `&size=${fontSize}` : ""}`;
 
   async function saveChanges(overrides?: Partial<PostItem>) {
     setSaving(true);
@@ -225,6 +233,78 @@ export function PostEditor({
             onChange={(e) => setAmarillo(e.target.value)}
             className="w-full rounded-xl border border-white/10 bg-[#0B0E14] px-3 py-2.5 text-sm font-semibold text-[#FFD200] outline-none focus:border-[#FFD200]/60"
           />
+        </div>
+
+        {/* Controles de estilo del titular */}
+        <div className="space-y-2 rounded-2xl border border-white/[0.06] bg-[#0B0E14]/70 p-3">
+          <span className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+            Estilo del titular
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setYellowShadow((v) => !v)}
+              className={`rounded-full px-3 py-1.5 text-xs font-semibold transition active:scale-95 ${
+                yellowShadow
+                  ? "bg-[#FFD200] text-black"
+                  : "border border-white/10 bg-white/5 text-zinc-300"
+              }`}
+            >
+              Sombra amarilla
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsItalic((v) => !v)}
+              className={`rounded-full px-3 py-1.5 text-xs italic transition active:scale-95 ${
+                isItalic
+                  ? "bg-white text-black font-bold"
+                  : "border border-white/10 bg-white/5 text-zinc-300"
+              }`}
+            >
+              Cursiva
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsBold((v) => !v)}
+              className={`rounded-full px-3 py-1.5 text-xs font-black transition active:scale-95 ${
+                isBold
+                  ? "bg-white text-black"
+                  : "border border-white/10 bg-white/5 text-zinc-300"
+              }`}
+            >
+              Negrita
+            </button>
+          </div>
+          <div className="flex items-center justify-between gap-3 pt-1">
+            <span className="text-xs text-zinc-400">
+              Tamaño: <strong className="text-white">{fontSize === 0 ? "Auto" : `${fontSize}px`}</strong>
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setFontSize((s) => (s === 0 ? 58 : Math.max(32, s - 4)))}
+                className="rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-xs font-bold text-white"
+              >
+                -
+              </button>
+              <button
+                type="button"
+                onClick={() => setFontSize((s) => (s === 0 ? 66 : Math.min(88, s + 4)))}
+                className="rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-xs font-bold text-white"
+              >
+                +
+              </button>
+              {fontSize > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setFontSize(0)}
+                  className="rounded-lg border border-white/10 px-2 py-1 text-[11px] text-zinc-400"
+                >
+                  Auto
+                </button>
+              )}
+            </div>
+          </div>
         </div>
 
         <div>

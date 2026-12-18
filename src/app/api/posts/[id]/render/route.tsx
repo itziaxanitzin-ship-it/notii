@@ -65,7 +65,22 @@ export async function GET(
   const imageUrl = candidateImg.startsWith("https://") ? candidateImg : "";
 
   const fontData = getAntonFont();
-  const titleSize = estimateFontSize(tituloBlanco, tituloAmarillo);
+  const rawSize = Number(sp.get("size") || "0");
+  const titleSize =
+    Number.isFinite(rawSize) && rawSize >= 32 && rawSize <= 90
+      ? Math.round(rawSize)
+      : estimateFontSize(tituloBlanco, tituloAmarillo);
+
+  const hasYellowShadow = sp.get("shadow") !== "0";
+  const isItalic = sp.get("italic") === "1";
+  const isBold = sp.get("bold") === "1";
+
+  const yellowShadowParts: string[] = [];
+  if (hasYellowShadow) yellowShadowParts.push("0px 6px 18px rgba(0, 0, 0, 0.95)");
+  if (isBold) yellowShadowParts.push("1px 0 0 #FFD200, -1px 0 0 #FFD200");
+
+  const whiteShadow = isBold ? "1px 0 0 #FFFFFF, -1px 0 0 #FFFFFF" : undefined;
+  const skewTransform = isItalic ? "skewX(-10deg)" : undefined;
 
   const response = new ImageResponse(
     (
@@ -147,6 +162,8 @@ export async function GET(
               color: "#FFFFFF",
               fontSize: `${titleSize}px`,
               lineHeight: 1.06,
+              transform: skewTransform,
+              textShadow: whiteShadow,
             }}
           >
             {tituloBlanco}
@@ -156,6 +173,8 @@ export async function GET(
               color: "#FFD200",
               fontSize: `${titleSize}px`,
               lineHeight: 1.06,
+              transform: skewTransform,
+              textShadow: yellowShadowParts.length > 0 ? yellowShadowParts.join(", ") : undefined,
             }}
           >
             {tituloAmarillo}

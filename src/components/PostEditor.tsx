@@ -124,15 +124,13 @@ export function PostEditor({
         )}&p4x=${Math.round(gridPos[3].x)}&p4y=${Math.round(gridPos[3].y)}`
       : "&layout=1";
 
-  const renderUrl = `/api/posts/${post.id}/render?token=${encodeURIComponent(
-    accessToken
-  )}&badge=${encodeURIComponent(badge)}&blanco=${encodeURIComponent(
-    blanco
-  )}&amarillo=${encodeURIComponent(amarillo)}&img=${encodeURIComponent(
-    selectedImg
-  )}${gridQuery}&shadow=${textShadowOn ? "1" : "0"}&italic=${
-    isItalic ? "1" : "0"
-  }&bold=${isBold ? "1" : "0"}&align=${textAlign}&grad=${gradPct}${
+  const renderUrl = `/api/posts/${post.id}/render?badge=${encodeURIComponent(
+    badge
+  )}&blanco=${encodeURIComponent(blanco)}&amarillo=${encodeURIComponent(
+    amarillo
+  )}&img=${encodeURIComponent(selectedImg)}${gridQuery}&shadow=${
+    textShadowOn ? "1" : "0"
+  }&italic=${isItalic ? "1" : "0"}&bold=${isBold ? "1" : "0"}&align=${textAlign}&grad=${gradPct}${
     fontSize > 0 ? `&size=${fontSize}` : ""
   }&posX=${Math.round(posX)}&posY=${Math.round(posY)}&zoom=${zoom.toFixed(
     2
@@ -291,10 +289,16 @@ export function PostEditor({
 
   async function downloadImage() {
     const downloadUrl = `${renderUrl}&download=1`;
+    const res = await fetch(downloadUrl, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    if (!res.ok) {
+      setFeedback("No se pudo generar la imagen");
+      return;
+    }
+    const blob = await res.blob();
     if (navigator.share && navigator.canShare) {
       try {
-        const res = await fetch(downloadUrl);
-        const blob = await res.blob();
         const file = new File([blob], `notii-post-${post.id}.png`, { type: "image/png" });
         if (navigator.canShare({ files: [file] })) {
           await navigator.share({ files: [file], title: "Post Notii 1080x1080" });
@@ -304,10 +308,12 @@ export function PostEditor({
         // Fallback a descarga directa
       }
     }
+    const blobUrl = URL.createObjectURL(blob);
     const a = document.createElement("a");
-    a.href = downloadUrl;
+    a.href = blobUrl;
     a.download = `notii-post-${post.id}.png`;
     a.click();
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 10_000);
   }
 
   const gradBottom = (gradPct / 100).toFixed(2);

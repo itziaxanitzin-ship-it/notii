@@ -3,7 +3,24 @@ import { NextRequest } from "next/server";
 import fs from "node:fs";
 import path from "node:path";
 import { getSupabaseAdmin } from "@/lib/supabase";
-import { getUserFromToken } from "@/lib/auth";
+import { getAuthenticatedUser } from "@/lib/auth";
+import { isValidImageUrl } from "@/lib/validators";
+import { safeFetch } from "@/lib/safe-fetch";
+
+async function fetchImageAsDataUri(url: string): Promise<string> {
+  if (!url || !isValidImageUrl(url)) return "";
+  try {
+    const res = await safeFetch(url, { timeoutMs: 7000 });
+    if (!res.ok) return "";
+    const contentType = (res.headers.get("content-type") || "image/jpeg").split(";")[0].trim();
+    if (!contentType.startsWith("image/")) return "";
+    const arr = new Uint8Array(await res.arrayBuffer());
+    if (arr.byteLength === 0 || arr.byteLength > 5 * 1024 * 1024) return "";
+    return `data:${contentType};base64,${Buffer.from(arr).toString("base64")}`;
+  } catch {
+    return "";
+  }
+}
 
 let cachedFont: Buffer | null = null;
 function getAntonFont(): Buffer {
@@ -25,13 +42,11 @@ export async function GET(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const sp = req.nextUrl.searchParams;
-  const authHeader = req.headers.get("authorization") || "";
-  const token = sp.get("token") || authHeader.replace(/^Bearer\s+/i, "").trim();
-  const user = await getUserFromToken(token);
+  const user = await getAuthenticatedUser(req);
   if (!user) {
     return new Response("No autorizado", { status: 401 });
   }
+  const sp = req.nextUrl.searchParams;
 
   const { id } = await context.params;
   const supabase = getSupabaseAdmin();
@@ -61,22 +76,27 @@ export async function GET(
   const requestedImg = sp.get("img") || "";
   const pickSafeUrl = (candidate: string | null, fallback: string) => {
     const val = candidate && allowedUrls.has(candidate) ? candidate : fallback;
-    return val.startsWith("https://") ? val : "";
+    return isValidImageUrl(val) ? val : "";
   };
-  const imageUrl = pickSafeUrl(requestedImg, post.selected_image_url || "");
+  const rawImageUrl = pickSafeUrl(requestedImg, post.selected_image_url || "");
   const rawLayout = sp.get("layout");
   const layout =
     rawLayout === "2" || rawLayout === "3" || rawLayout === "4" ? rawLayout : "1";
   const gridCount = Number(layout);
-  const gridImgs =
+  const rawGridImgs =
     gridCount > 1
       ? [
-          pickSafeUrl(sp.get("img1"), imageUrl),
-          pickSafeUrl(sp.get("img2"), imageUrl),
-          pickSafeUrl(sp.get("img3"), imageUrl),
-          pickSafeUrl(sp.get("img4"), imageUrl),
+          pickSafeUrl(sp.get("img1"), rawImageUrl),
+          pickSafeUrl(sp.get("img2"), rawImageUrl),
+          pickSafeUrl(sp.get("img3"), rawImageUrl),
+          pickSafeUrl(sp.get("img4"), rawImageUrl),
         ].slice(0, gridCount)
       : [];
+
+  const [imageUrl, ...gridImgs] = await Promise.all([
+    gridCount === 1 ? fetchImageAsDataUri(rawImageUrl) : Promise.resolve(""),
+    ...rawGridImgs.map((u) => fetchImageAsDataUri(u)),
+  ]);
 
   const isHex = (v: string | null) => Boolean(v && /^#[0-9a-fA-F]{6}$/.test(v));
   const c1 = isHex(sp.get("c1")) ? sp.get("c1")! : "#FFFFFF";

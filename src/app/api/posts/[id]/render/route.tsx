@@ -64,6 +64,20 @@ export async function GET(
     : post.selected_image_url || "";
   const imageUrl = candidateImg.startsWith("https://") ? candidateImg : "";
 
+  const isHex = (v: string | null) => Boolean(v && /^#[0-9a-fA-F]{6}$/.test(v));
+  const c1 = isHex(sp.get("c1")) ? sp.get("c1")! : "#FFFFFF";
+  const c2 = isHex(sp.get("c2")) ? sp.get("c2")! : "#FFD200";
+  const badgeBg = isHex(sp.get("badgeBg")) ? sp.get("badgeBg")! : "#D71919";
+
+  const clamp = (val: number, min: number, max: number, def: number) =>
+    Number.isFinite(val) ? Math.min(max, Math.max(min, val)) : def;
+
+  const posX = clamp(Number(sp.get("posX") ?? 50), 0, 100, 50);
+  const posY = clamp(Number(sp.get("posY") ?? 35), 0, 100, 35);
+  const zoom = clamp(Number(sp.get("zoom") ?? 1), 1, 2.5, 1);
+  const textX = clamp(Number(sp.get("textX") ?? 6), 0, 60, 6);
+  const textY = clamp(Number(sp.get("textY") ?? 72), 12, 88, 72);
+
   const fontData = getAntonFont();
   const rawSize = Number(sp.get("size") || "0");
   const titleSize =
@@ -77,9 +91,9 @@ export async function GET(
 
   const yellowShadowParts: string[] = [];
   if (hasYellowShadow) yellowShadowParts.push("0px 5px 12px #000000");
-  if (isBold) yellowShadowParts.push("1px 0 0 #FFD200, -1px 0 0 #FFD200");
+  if (isBold) yellowShadowParts.push(`1px 0 0 ${c2}, -1px 0 0 ${c2}`);
 
-  const whiteShadow = isBold ? "1px 0 0 #FFFFFF, -1px 0 0 #FFFFFF" : "";
+  const whiteShadow = isBold ? `1px 0 0 ${c1}, -1px 0 0 ${c1}` : "";
 
   try {
     const response = new ImageResponse(
@@ -106,7 +120,9 @@ export async function GET(
                 width: "1080px",
                 height: "1080px",
                 objectFit: "cover",
-                objectPosition: "50% 35%",
+                objectPosition: `${posX}% ${posY}%`,
+                transform: zoom > 1 ? `scale(${zoom})` : "scale(1)",
+                transformOrigin: `${posX}% ${posY}%`,
               }}
             />
           ) : null}
@@ -121,13 +137,13 @@ export async function GET(
             }}
           />
 
-          {/* Badge rojo superior */}
+          {/* Badge superior */}
           <div
             style={{
               position: "absolute",
               top: "65px",
               left: "65px",
-              backgroundColor: "#D71919",
+              backgroundColor: badgeBg,
               padding: "8px 20px",
               display: "flex",
               alignItems: "center",
@@ -145,13 +161,13 @@ export async function GET(
             </span>
           </div>
 
-          {/* Titular bicolor apilado */}
+          {/* Titular bicolor apilado (posición ajustable) */}
           <div
             style={{
               position: "absolute",
-              bottom: "95px",
-              left: "65px",
-              width: "950px",
+              top: `${textY}%`,
+              left: `${textX}%`,
+              width: "920px",
               display: "flex",
               flexDirection: "column",
               gap: "6px",
@@ -159,7 +175,7 @@ export async function GET(
           >
             <span
               style={{
-                color: "#FFFFFF",
+                color: c1,
                 fontSize: `${titleSize}px`,
                 lineHeight: 1.06,
                 ...(isItalic ? { transform: "skewX(-10deg)" } : {}),
@@ -170,7 +186,7 @@ export async function GET(
             </span>
             <span
               style={{
-                color: "#FFD200",
+                color: c2,
                 fontSize: `${titleSize}px`,
                 lineHeight: 1.06,
                 ...(isItalic ? { transform: "skewX(-10deg)" } : {}),
@@ -183,7 +199,7 @@ export async function GET(
             </span>
           </div>
 
-          {/* Barra decorativa roja inferior */}
+          {/* Barra decorativa inferior */}
           <div
             style={{
               position: "absolute",
@@ -191,7 +207,7 @@ export async function GET(
               left: "65px",
               width: "155px",
               height: "12px",
-              backgroundColor: "#D71919",
+              backgroundColor: badgeBg,
             }}
           />
         </div>

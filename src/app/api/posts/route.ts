@@ -12,7 +12,7 @@ export async function GET(req: NextRequest) {
     .from("posts")
     .select("*, news_items(source_name, url, title, title_es)")
     .order("created_at", { ascending: false })
-    .limit(24);
+    .limit(100);
 
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });

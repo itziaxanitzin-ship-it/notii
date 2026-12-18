@@ -48,18 +48,29 @@ export function PostEditor({
   const [imgSource, setImgSource] = useState(post.image_source || "");
   const [options, setOptions] = useState<ImageOption[]>(post.image_options_json || []);
 
+  // Collage 1 o 4 fotos
+  const [layoutMode, setLayoutMode] = useState<"1" | "4">("1");
+  const [activeSlot, setActiveSlot] = useState<number>(0);
+  const [gridImgs, setGridImgs] = useState<string[]>(() => {
+    const opts = (post.image_options_json || []).map((o) => o.url);
+    const base = post.selected_image_url || opts[0] || "";
+    return [opts[0] || base, opts[1] || base, opts[2] || base, opts[3] || base];
+  });
+
   // Controles de estilo y mini editor táctil
   const [dragMode, setDragMode] = useState<"photo" | "text">("photo");
   const [posX, setPosX] = useState(50);
   const [posY, setPosY] = useState(35);
   const [zoom, setZoom] = useState(1);
+  const [gradPct, setGradPct] = useState(78);
   const [textX, setTextX] = useState(6);
   const [textY, setTextY] = useState(72);
+  const [textAlign, setTextAlign] = useState<"left" | "center" | "right">("left");
   const [c1, setC1] = useState("#FFFFFF");
   const [c2, setC2] = useState("#FFD200");
   const [badgeBg, setBadgeBg] = useState("#D71919");
 
-  const [yellowShadow, setYellowShadow] = useState(true);
+  const [textShadowOn, setTextShadowOn] = useState(true);
   const [isItalic, setIsItalic] = useState(false);
   const [isBold, setIsBold] = useState(false);
   const [fontSize, setFontSize] = useState<number>(0);
@@ -92,29 +103,39 @@ export function PostEditor({
   const effectiveTitleSize =
     fontSize > 0 ? fontSize : estimateTitleSize(blanco.toUpperCase(), amarillo.toUpperCase());
 
+  const gridQuery =
+    layoutMode === "4"
+      ? `&layout=4&img1=${encodeURIComponent(gridImgs[0] || "")}&img2=${encodeURIComponent(
+          gridImgs[1] || ""
+        )}&img3=${encodeURIComponent(gridImgs[2] || "")}&img4=${encodeURIComponent(
+          gridImgs[3] || ""
+        )}`
+      : "&layout=1";
+
   const renderUrl = `/api/posts/${post.id}/render?token=${encodeURIComponent(
     accessToken
   )}&badge=${encodeURIComponent(badge)}&blanco=${encodeURIComponent(
     blanco
   )}&amarillo=${encodeURIComponent(amarillo)}&img=${encodeURIComponent(
     selectedImg
-  )}&shadow=${yellowShadow ? "1" : "0"}&italic=${isItalic ? "1" : "0"}&bold=${
-    isBold ? "1" : "0"
-  }${fontSize > 0 ? `&size=${fontSize}` : ""}&posX=${Math.round(posX)}&posY=${Math.round(
-    posY
-  )}&zoom=${zoom.toFixed(2)}&textX=${Math.round(textX)}&textY=${Math.round(
-    textY
-  )}&c1=${encodeURIComponent(c1)}&c2=${encodeURIComponent(c2)}&badgeBg=${encodeURIComponent(
-    badgeBg
-  )}`;
+  )}${gridQuery}&shadow=${textShadowOn ? "1" : "0"}&italic=${
+    isItalic ? "1" : "0"
+  }&bold=${isBold ? "1" : "0"}&align=${textAlign}&grad=${gradPct}${
+    fontSize > 0 ? `&size=${fontSize}` : ""
+  }&posX=${Math.round(posX)}&posY=${Math.round(posY)}&zoom=${zoom.toFixed(
+    2
+  )}&textX=${Math.round(textX)}&textY=${Math.round(textY)}&c1=${encodeURIComponent(
+    c1
+  )}&c2=${encodeURIComponent(c2)}&badgeBg=${encodeURIComponent(badgeBg)}`;
 
   function handlePointerDown(e: React.PointerEvent<HTMLDivElement>) {
     e.currentTarget.setPointerCapture(e.pointerId);
+    const effectiveMode = layoutMode === "4" ? "text" : dragMode;
     dragStartRef.current = {
       clientX: e.clientX,
       clientY: e.clientY,
-      startX: dragMode === "photo" ? posX : textX,
-      startY: dragMode === "photo" ? posY : textY,
+      startX: effectiveMode === "photo" ? posX : textX,
+      startY: effectiveMode === "photo" ? posY : textY,
     };
   }
 
@@ -124,8 +145,9 @@ export function PostEditor({
 
     const dxPct = ((e.clientX - start.clientX) / canvasWidth) * 100;
     const dyPct = ((e.clientY - start.clientY) / canvasWidth) * 100;
+    const effectiveMode = layoutMode === "4" ? "text" : dragMode;
 
-    if (dragMode === "photo") {
+    if (effectiveMode === "photo") {
       setPosX(Math.min(100, Math.max(0, start.startX - dxPct)));
       setPosY(Math.min(100, Math.max(0, start.startY - dyPct)));
     } else {
@@ -142,11 +164,26 @@ export function PostEditor({
     setPosX(50);
     setPosY(35);
     setZoom(1);
+    setGradPct(78);
     setTextX(6);
     setTextY(72);
+    setTextAlign("left");
     setC1("#FFFFFF");
     setC2("#FFD200");
     setBadgeBg("#D71919");
+  }
+
+  function pickOptionImage(opt: ImageOption) {
+    if (layoutMode === "4") {
+      setGridImgs((prev) => {
+        const next = [...prev];
+        next[activeSlot] = opt.url;
+        return next;
+      });
+    } else {
+      setSelectedImg(opt.url);
+      setImgSource(opt.source);
+    }
   }
 
   async function saveChanges(overrides?: Partial<PostItem>) {
@@ -199,8 +236,16 @@ export function PostEditor({
       const data = await resp.json();
       if (!resp.ok) throw new Error(data.error || "Error subiendo imagen");
 
-      setSelectedImg(data.url);
-      setImgSource("user_upload");
+      if (layoutMode === "4") {
+        setGridImgs((prev) => {
+          const next = [...prev];
+          next[activeSlot] = data.url;
+          return next;
+        });
+      } else {
+        setSelectedImg(data.url);
+        setImgSource("user_upload");
+      }
       setOptions(data.post.image_options_json || []);
       onUpdated(data.post);
       setFeedback("Imagen subida y seleccionada");
@@ -240,16 +285,58 @@ export function PostEditor({
     a.click();
   }
 
+  const gradBottom = (gradPct / 100).toFixed(2);
+  const gradMid = ((gradPct * 0.55) / 100).toFixed(2);
+  const alignItems =
+    textAlign === "center" ? "center" : textAlign === "right" ? "flex-end" : "flex-start";
+
+  const buildPreviewShadow = (color: string) =>
+    [
+      textShadowOn ? "0px 4px 10px #000000" : "",
+      isBold ? `1px 0 0 ${color}, -1px 0 0 ${color}` : "",
+    ]
+      .filter(Boolean)
+      .join(", ") || undefined;
+
   return (
     <div className="space-y-4 rounded-3xl border border-white/[0.08] bg-[#141923] p-4 shadow-xl shadow-black/40">
-      {/* Selector táctil: Mover Foto vs Mover Texto */}
-      <div className="flex items-center justify-between gap-2">
+      {/* Barra superior del mini editor: 1 vs 4 fotos + Mover Foto/Texto */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex rounded-full border border-white/10 bg-[#0B0E14] p-1">
           <button
             type="button"
+            onClick={() => setLayoutMode("1")}
+            className={`rounded-full px-3 py-1 text-xs font-bold transition ${
+              layoutMode === "1" ? "bg-white text-black" : "text-zinc-400"
+            }`}
+          >
+            1 Foto
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setLayoutMode("4");
+              setDragMode("text");
+            }}
+            className={`rounded-full px-3 py-1 text-xs font-bold transition ${
+              layoutMode === "4" ? "bg-white text-black" : "text-zinc-400"
+            }`}
+          >
+            4 Fotos
+          </button>
+        </div>
+
+        <div className="flex rounded-full border border-white/10 bg-[#0B0E14] p-1">
+          <button
+            type="button"
+            disabled={layoutMode === "4"}
             onClick={() => setDragMode("photo")}
             className={`rounded-full px-3 py-1 text-xs font-bold transition ${
-              dragMode === "photo" ? "bg-[#D71919] text-white" : "text-zinc-400"
+              layoutMode === "4"
+                ? "cursor-not-allowed text-zinc-600 line-through"
+                : dragMode === "photo"
+                ? "bg-[#D71919] text-white"
+                : "text-zinc-300"
             }`}
           >
             Mover Foto
@@ -258,20 +345,46 @@ export function PostEditor({
             type="button"
             onClick={() => setDragMode("text")}
             className={`rounded-full px-3 py-1 text-xs font-bold transition ${
-              dragMode === "text" ? "bg-[#FFD200] text-black" : "text-zinc-400"
+              dragMode === "text" || layoutMode === "4"
+                ? "bg-[#FFD200] text-black"
+                : "text-zinc-300"
             }`}
           >
             Mover Texto
           </button>
         </div>
+
         <button
           type="button"
           onClick={resetPositions}
-          className="rounded-full border border-white/10 px-3 py-1 text-[11px] text-zinc-400"
+          className="rounded-full border border-white/15 bg-white/5 px-3 py-1 text-[11px] font-medium text-zinc-300 active:scale-95"
         >
           Restablecer
         </button>
       </div>
+
+      {/* Selector de cuadrante en modo 4 Fotos */}
+      {layoutMode === "4" && (
+        <div className="flex items-center justify-between gap-2 rounded-2xl border border-white/10 bg-[#0B0E14] px-3 py-2 text-xs">
+          <span className="text-zinc-400">Editando cuadro:</span>
+          <div className="flex gap-1.5">
+            {[0, 1, 2, 3].map((slot) => (
+              <button
+                key={slot}
+                type="button"
+                onClick={() => setActiveSlot(slot)}
+                className={`h-7 w-7 rounded-lg text-xs font-bold transition ${
+                  activeSlot === slot
+                    ? "bg-[#FFD200] text-black"
+                    : "border border-white/15 bg-white/5 text-zinc-300"
+                }`}
+              >
+                {slot + 1}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Lienzo táctil interactivo 1:1 (60fps en iPhone) */}
       <div
@@ -283,27 +396,50 @@ export function PostEditor({
         style={{ touchAction: "none", fontFamily: "Anton, Impact, sans-serif" }}
         className="relative aspect-square w-full select-none overflow-hidden rounded-2xl border border-white/10 bg-black"
       >
-        {selectedImg && (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={selectedImg}
-            alt=""
-            draggable={false}
-            style={{
-              objectPosition: `${posX}% ${posY}%`,
-              transform: `scale(${zoom})`,
-              transformOrigin: `${posX}% ${posY}%`,
-            }}
-            className="pointer-events-none absolute inset-0 h-full w-full object-cover"
-          />
+        {layoutMode === "4" ? (
+          <div className="pointer-events-none absolute inset-0 grid grid-cols-2 grid-rows-2">
+            {gridImgs.map((gUrl, idx) => (
+              <div
+                key={idx}
+                className={`relative overflow-hidden bg-black ${
+                  activeSlot === idx ? "ring-2 ring-inset ring-[#FFD200]" : ""
+                }`}
+              >
+                {gUrl && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={gUrl}
+                    alt=""
+                    draggable={false}
+                    style={{ objectPosition: "50% 35%" }}
+                    className="h-full w-full object-cover"
+                  />
+                )}
+              </div>
+            ))}
+          </div>
+        ) : (
+          selectedImg && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={selectedImg}
+              alt=""
+              draggable={false}
+              style={{
+                objectPosition: `${posX}% ${posY}%`,
+                transform: `scale(${zoom})`,
+                transformOrigin: `${posX}% ${posY}%`,
+              }}
+              className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+            />
+          )
         )}
 
-        {/* Degradado inferior */}
+        {/* Degradado inferior ajustable */}
         <div
           className="pointer-events-none absolute inset-0"
           style={{
-            background:
-              "linear-gradient(180deg, rgba(0,0,0,0) 40%, rgba(0,0,0,0.45) 70%, rgba(0,0,0,0.78) 100%)",
+            background: `linear-gradient(180deg, rgba(0,0,0,0) 35%, rgba(0,0,0,${gradMid}) 68%, rgba(0,0,0,${gradBottom}) 100%)`,
           }}
         />
 
@@ -336,9 +472,12 @@ export function PostEditor({
             left: `${textX}%`,
             width: `${920 * scale}px`,
             gap: `${6 * scale}px`,
+            alignItems,
           }}
           className={`pointer-events-none absolute flex flex-col ${
-            dragMode === "text" ? "rounded-lg outline-dashed outline-1 outline-[#FFD200]/70" : ""
+            dragMode === "text" || layoutMode === "4"
+              ? "rounded-lg outline-dashed outline-1 outline-[#FFD200]/70"
+              : ""
           }`}
         >
           <span
@@ -346,8 +485,9 @@ export function PostEditor({
               color: c1,
               fontSize: `${effectiveTitleSize * scale}px`,
               lineHeight: 1.06,
+              textAlign,
               transform: isItalic ? "skewX(-10deg)" : undefined,
-              textShadow: isBold ? `1px 0 0 ${c1}, -1px 0 0 ${c1}` : undefined,
+              textShadow: buildPreviewShadow(c1),
             }}
           >
             {blanco.toUpperCase()}
@@ -357,13 +497,9 @@ export function PostEditor({
               color: c2,
               fontSize: `${effectiveTitleSize * scale}px`,
               lineHeight: 1.06,
+              textAlign,
               transform: isItalic ? "skewX(-10deg)" : undefined,
-              textShadow: [
-                yellowShadow ? "0px 4px 10px #000000" : "",
-                isBold ? `1px 0 0 ${c2}, -1px 0 0 ${c2}` : "",
-              ]
-                .filter(Boolean)
-                .join(", ") || undefined,
+              textShadow: buildPreviewShadow(c2),
             }}
           >
             {amarillo.toUpperCase()}
@@ -383,27 +519,49 @@ export function PostEditor({
         />
       </div>
 
-      {/* Control de zoom de foto */}
-      <div className="flex items-center gap-3 px-1">
-        <span className="text-[11px] font-medium text-zinc-400">Tamaño foto ({zoom.toFixed(1)}x)</span>
-        <input
-          type="range"
-          min={0.4}
-          max={2.5}
-          step={0.05}
-          value={zoom}
-          onChange={(e) => setZoom(Number(e.target.value))}
-          className="flex-1 accent-[#D71919]"
-        />
+      {/* Sliders: Tamaño foto + Degradado */}
+      <div className="space-y-2 rounded-2xl border border-white/[0.06] bg-[#0B0E14]/70 p-3">
+        {layoutMode === "1" && (
+          <div className="flex items-center gap-3">
+            <span className="w-28 text-[11px] font-medium text-zinc-400">
+              Tamaño foto ({zoom.toFixed(1)}x)
+            </span>
+            <input
+              type="range"
+              min={0.4}
+              max={2.5}
+              step={0.05}
+              value={zoom}
+              onChange={(e) => setZoom(Number(e.target.value))}
+              className="flex-1 accent-[#D71919]"
+            />
+          </div>
+        )}
+        <div className="flex items-center gap-3">
+          <span className="w-28 text-[11px] font-medium text-zinc-400">
+            Degradado ({gradPct}%)
+          </span>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            step={2}
+            value={gradPct}
+            onChange={(e) => setGradPct(Number(e.target.value))}
+            className="flex-1 accent-[#FFD200]"
+          />
+        </div>
       </div>
 
       {/* Selector de imagen multi-fuente */}
       <div className="space-y-2.5">
         <div className="flex items-center justify-between">
           <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-            Elige imagen ({options.length})
+            {layoutMode === "4"
+              ? `Foto para cuadro #${activeSlot + 1}`
+              : `Elige imagen (${options.length})`}
           </span>
-          <label className="cursor-pointer rounded-full bg-white/10 px-3.5 py-1.5 text-xs font-semibold text-white transition active:scale-95">
+          <label className="cursor-pointer rounded-full bg-white/15 px-3.5 py-1.5 text-xs font-semibold text-white transition active:scale-95">
             {uploading ? "Subiendo..." : "+ Subir foto"}
             <input
               type="file"
@@ -417,15 +575,13 @@ export function PostEditor({
 
         <div className="no-scrollbar flex gap-2.5 overflow-x-auto pb-1">
           {options.map((opt, idx) => {
-            const active = selectedImg === opt.url;
+            const active =
+              layoutMode === "4" ? gridImgs[activeSlot] === opt.url : selectedImg === opt.url;
             return (
               <button
                 key={`${opt.url}-${idx}`}
                 type="button"
-                onClick={() => {
-                  setSelectedImg(opt.url);
-                  setImgSource(opt.source);
-                }}
+                onClick={() => pickOptionImage(opt)}
                 className={`relative shrink-0 overflow-hidden rounded-xl border-2 transition active:scale-95 ${
                   active ? "border-[#FFD200] shadow-md shadow-[#FFD200]/20" : "border-white/10 opacity-70"
                 }`}
@@ -471,22 +627,22 @@ export function PostEditor({
           />
         </div>
 
-        {/* Controles de estilo y colores */}
+        {/* Controles de estilo, alineación y colores */}
         <div className="space-y-2.5 rounded-2xl border border-white/[0.06] bg-[#0B0E14]/70 p-3">
           <span className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-            Estilo y colores
+            Estilo, alineación y colores
           </span>
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => setYellowShadow((v) => !v)}
+              onClick={() => setTextShadowOn((v) => !v)}
               className={`rounded-full px-3 py-1.5 text-xs font-semibold transition active:scale-95 ${
-                yellowShadow
+                textShadowOn
                   ? "bg-[#FFD200] text-black"
-                  : "border border-white/10 bg-white/5 text-zinc-300"
+                  : "border border-white/15 bg-white/5 text-zinc-300"
               }`}
             >
-              Sombra
+              Sombra (ambas)
             </button>
             <button
               type="button"
@@ -494,7 +650,7 @@ export function PostEditor({
               className={`rounded-full px-3 py-1.5 text-xs italic transition active:scale-95 ${
                 isItalic
                   ? "bg-white text-black font-bold"
-                  : "border border-white/10 bg-white/5 text-zinc-300"
+                  : "border border-white/15 bg-white/5 text-zinc-300"
               }`}
             >
               Cursiva
@@ -505,11 +661,34 @@ export function PostEditor({
               className={`rounded-full px-3 py-1.5 text-xs font-black transition active:scale-95 ${
                 isBold
                   ? "bg-white text-black"
-                  : "border border-white/10 bg-white/5 text-zinc-300"
+                  : "border border-white/15 bg-white/5 text-zinc-300"
               }`}
             >
               Negrita
             </button>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2">
+            {(
+              [
+                ["left", "Izquierda"],
+                ["center", "Centro"],
+                ["right", "Derecha"],
+              ] as const
+            ).map(([val, label]) => (
+              <button
+                key={val}
+                type="button"
+                onClick={() => setTextAlign(val)}
+                className={`rounded-xl py-1.5 text-xs font-semibold transition active:scale-95 ${
+                  textAlign === val
+                    ? "bg-white text-black"
+                    : "border border-white/10 bg-white/5 text-zinc-300"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
           </div>
 
           <div className="grid grid-cols-3 gap-2 pt-1">
@@ -550,14 +729,14 @@ export function PostEditor({
               <button
                 type="button"
                 onClick={() => setFontSize((s) => (s === 0 ? 58 : Math.max(32, s - 4)))}
-                className="rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-xs font-bold text-white"
+                className="rounded-lg border border-white/15 bg-white/10 px-2.5 py-1 text-xs font-bold text-white active:scale-95"
               >
                 -
               </button>
               <button
                 type="button"
                 onClick={() => setFontSize((s) => (s === 0 ? 66 : Math.min(88, s + 4)))}
-                className="rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-xs font-bold text-white"
+                className="rounded-lg border border-white/15 bg-white/10 px-2.5 py-1 text-xs font-bold text-white active:scale-95"
               >
                 +
               </button>
@@ -565,7 +744,7 @@ export function PostEditor({
                 <button
                   type="button"
                   onClick={() => setFontSize(0)}
-                  className="rounded-lg border border-white/10 px-2 py-1 text-[11px] text-zinc-400"
+                  className="rounded-lg border border-white/15 px-2 py-1 text-[11px] text-zinc-300 active:scale-95"
                 >
                   Auto
                 </button>
@@ -606,14 +785,18 @@ export function PostEditor({
           type="button"
           onClick={() => saveChanges()}
           disabled={saving}
-          className="rounded-2xl border border-white/10 bg-white/[0.06] py-3 text-xs font-semibold text-white transition active:scale-95 disabled:opacity-50"
+          className={`rounded-2xl border py-3 text-xs font-semibold transition ${
+            saving
+              ? "cursor-wait border-white/5 bg-white/5 text-zinc-500"
+              : "border-white/15 bg-white/10 text-white active:scale-95"
+          }`}
         >
-          {saving ? "Guardando" : "Guardar"}
+          {saving ? "Guardando..." : "Guardar"}
         </button>
         <button
           type="button"
           onClick={copyPostText}
-          className="rounded-2xl bg-[#FFD200] py-3 text-xs font-bold text-black transition active:scale-95"
+          className="rounded-2xl bg-[#FFD200] py-3 text-xs font-bold text-black shadow-md shadow-[#FFD200]/20 transition active:scale-95"
         >
           {copied ? "¡Copiado!" : "Copiar texto"}
         </button>

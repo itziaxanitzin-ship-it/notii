@@ -221,6 +221,7 @@ export function NotiiApp() {
   async function selectCandidate(newsItemId: string) {
     if (!cycle || !token) return;
     setSelectingId(newsItemId);
+    setTriggerError("");
     try {
       const resp = await fetch(`/api/cycles/${cycle.id}/select`, {
         method: "POST",
@@ -231,12 +232,18 @@ export function NotiiApp() {
         body: JSON.stringify({ newsItemId }),
       });
       const data = await resp.json();
-      if (resp.ok && data.post) {
+      if (!resp.ok) {
+        setTriggerError(data.error || "No se pudo crear el post.");
+        return;
+      }
+      if (data.post) {
         setActivePost(data.post);
         setSelectedPostId(data.post.id);
         setTab("posts");
         await loadData();
       }
+    } catch (err) {
+      setTriggerError(err instanceof Error ? err.message : "Error creando post.");
     } finally {
       setSelectingId(null);
     }
@@ -725,10 +732,12 @@ export function NotiiApp() {
                               type="button"
                               disabled={selectingId === item.id || isChosen}
                               onClick={() => selectCandidate(item.id)}
-                              className={`flex-1 rounded-xl py-2 text-xs font-bold transition active:scale-95 disabled:opacity-70 ${
+                              className={`flex-1 rounded-xl py-2 text-xs font-bold transition ${
                                 isChosen
-                                  ? "bg-emerald-600 text-white"
-                                  : "bg-[#D71919] text-white"
+                                  ? "cursor-default border border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
+                                  : selectingId === item.id
+                                  ? "cursor-wait bg-[#D71919]/50 text-white/70"
+                                  : "bg-[#D71919] text-white shadow-md shadow-[#D71919]/25 active:scale-95"
                               }`}
                             >
                               {isChosen

@@ -59,10 +59,21 @@ export async function GET(
     }
   }
   const requestedImg = sp.get("img") || "";
-  const candidateImg = requestedImg && allowedUrls.has(requestedImg)
-    ? requestedImg
-    : post.selected_image_url || "";
-  const imageUrl = candidateImg.startsWith("https://") ? candidateImg : "";
+  const pickSafeUrl = (candidate: string | null, fallback: string) => {
+    const val = candidate && allowedUrls.has(candidate) ? candidate : fallback;
+    return val.startsWith("https://") ? val : "";
+  };
+  const imageUrl = pickSafeUrl(requestedImg, post.selected_image_url || "");
+  const layout = sp.get("layout") === "4" ? "4" : "1";
+  const gridImgs =
+    layout === "4"
+      ? [
+          pickSafeUrl(sp.get("img1"), imageUrl),
+          pickSafeUrl(sp.get("img2"), imageUrl),
+          pickSafeUrl(sp.get("img3"), imageUrl),
+          pickSafeUrl(sp.get("img4"), imageUrl),
+        ]
+      : [];
 
   const isHex = (v: string | null) => Boolean(v && /^#[0-9a-fA-F]{6}$/.test(v));
   const c1 = isHex(sp.get("c1")) ? sp.get("c1")! : "#FFFFFF";
@@ -77,6 +88,14 @@ export async function GET(
   const zoom = clamp(Number(sp.get("zoom") ?? 1), 0.4, 2.5, 1);
   const textX = clamp(Number(sp.get("textX") ?? 6), 0, 60, 6);
   const textY = clamp(Number(sp.get("textY") ?? 72), 12, 88, 72);
+  const gradPct = clamp(Number(sp.get("grad") ?? 78), 0, 100, 78);
+  const gradBottom = (gradPct / 100).toFixed(2);
+  const gradMid = ((gradPct * 0.55) / 100).toFixed(2);
+
+  const rawAlign = sp.get("align");
+  const textAlign = rawAlign === "center" || rawAlign === "right" ? rawAlign : "left";
+  const alignItems =
+    textAlign === "center" ? "center" : textAlign === "right" ? "flex-end" : "flex-start";
 
   const fontData = getAntonFont();
   const rawSize = Number(sp.get("size") || "0");
@@ -85,15 +104,19 @@ export async function GET(
       ? Math.round(rawSize)
       : estimateFontSize(tituloBlanco, tituloAmarillo);
 
-  const hasYellowShadow = sp.get("shadow") !== "0";
+  const hasTextShadow = sp.get("shadow") !== "0";
   const isItalic = sp.get("italic") === "1";
   const isBold = sp.get("bold") === "1";
 
-  const yellowShadowParts: string[] = [];
-  if (hasYellowShadow) yellowShadowParts.push("0px 5px 12px #000000");
-  if (isBold) yellowShadowParts.push(`1px 0 0 ${c2}, -1px 0 0 ${c2}`);
+  const buildShadow = (color: string) => {
+    const parts: string[] = [];
+    if (hasTextShadow) parts.push("0px 5px 12px #000000");
+    if (isBold) parts.push(`1px 0 0 ${color}, -1px 0 0 ${color}`);
+    return parts.join(", ");
+  };
 
-  const whiteShadow = isBold ? `1px 0 0 ${c1}, -1px 0 0 ${c1}` : "";
+  const line1Shadow = buildShadow(c1);
+  const line2Shadow = buildShadow(c2);
 
   try {
     const response = new ImageResponse(
@@ -109,7 +132,45 @@ export async function GET(
             overflow: "hidden",
           }}
         >
-          {imageUrl ? (
+          {layout === "4" ? (
+            <div
+              style={{
+                position: "absolute",
+                inset: 0,
+                width: "1080px",
+                height: "1080px",
+                display: "flex",
+                flexWrap: "wrap",
+              }}
+            >
+              {gridImgs.map((gUrl, idx) => (
+                <div
+                  key={idx}
+                  style={{
+                    width: "540px",
+                    height: "540px",
+                    display: "flex",
+                    overflow: "hidden",
+                    backgroundColor: "#000000",
+                  }}
+                >
+                  {gUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={gUrl}
+                      alt=""
+                      style={{
+                        width: "540px",
+                        height: "540px",
+                        objectFit: "cover",
+                        objectPosition: "50% 35%",
+                      }}
+                    />
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          ) : imageUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={imageUrl}
@@ -127,13 +188,12 @@ export async function GET(
             />
           ) : null}
 
-          {/* Degradado inferior para legibilidad */}
+          {/* Degradado inferior ajustable */}
           <div
             style={{
               position: "absolute",
               inset: 0,
-              background:
-                "linear-gradient(180deg, rgba(0,0,0,0) 40%, rgba(0,0,0,0.45) 70%, rgba(0,0,0,0.78) 100%)",
+              background: `linear-gradient(180deg, rgba(0,0,0,0) 35%, rgba(0,0,0,${gradMid}) 68%, rgba(0,0,0,${gradBottom}) 100%)`,
             }}
           />
 
@@ -161,7 +221,7 @@ export async function GET(
             </span>
           </div>
 
-          {/* Titular bicolor apilado (posición ajustable) */}
+          {/* Titular bicolor apilado (posición y alineación ajustables) */}
           <div
             style={{
               position: "absolute",
@@ -170,6 +230,7 @@ export async function GET(
               width: "920px",
               display: "flex",
               flexDirection: "column",
+              alignItems,
               gap: "6px",
             }}
           >
@@ -178,8 +239,9 @@ export async function GET(
                 color: c1,
                 fontSize: `${titleSize}px`,
                 lineHeight: 1.06,
+                textAlign,
                 ...(isItalic ? { transform: "skewX(-10deg)" } : {}),
-                ...(whiteShadow ? { textShadow: whiteShadow } : {}),
+                ...(line1Shadow ? { textShadow: line1Shadow } : {}),
               }}
             >
               {tituloBlanco}
@@ -189,10 +251,9 @@ export async function GET(
                 color: c2,
                 fontSize: `${titleSize}px`,
                 lineHeight: 1.06,
+                textAlign,
                 ...(isItalic ? { transform: "skewX(-10deg)" } : {}),
-                ...(yellowShadowParts.length > 0
-                  ? { textShadow: yellowShadowParts.join(", ") }
-                  : {}),
+                ...(line2Shadow ? { textShadow: line2Shadow } : {}),
               }}
             >
               {tituloAmarillo}

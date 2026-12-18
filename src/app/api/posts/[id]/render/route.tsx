@@ -76,141 +76,147 @@ export async function GET(
   const isBold = sp.get("bold") === "1";
 
   const yellowShadowParts: string[] = [];
-  if (hasYellowShadow) yellowShadowParts.push("0px 6px 18px rgba(0, 0, 0, 0.95)");
+  if (hasYellowShadow) yellowShadowParts.push("0px 5px 12px #000000");
   if (isBold) yellowShadowParts.push("1px 0 0 #FFD200, -1px 0 0 #FFD200");
 
-  const whiteShadow = isBold ? "1px 0 0 #FFFFFF, -1px 0 0 #FFFFFF" : undefined;
-  const skewTransform = isItalic ? "skewX(-10deg)" : undefined;
+  const whiteShadow = isBold ? "1px 0 0 #FFFFFF, -1px 0 0 #FFFFFF" : "";
 
-  const response = new ImageResponse(
-    (
-      <div
-        style={{
-          width: "1080px",
-          height: "1080px",
-          display: "flex",
-          position: "relative",
-          backgroundColor: "#12161E",
-          fontFamily: "Anton",
-          overflow: "hidden",
-        }}
-      >
-        {imageUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={imageUrl}
-            alt=""
+  try {
+    const response = new ImageResponse(
+      (
+        <div
+          style={{
+            width: "1080px",
+            height: "1080px",
+            display: "flex",
+            position: "relative",
+            backgroundColor: "#12161E",
+            fontFamily: "Anton",
+            overflow: "hidden",
+          }}
+        >
+          {imageUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={imageUrl}
+              alt=""
+              style={{
+                position: "absolute",
+                inset: 0,
+                width: "1080px",
+                height: "1080px",
+                objectFit: "cover",
+                objectPosition: "50% 35%",
+              }}
+            />
+          ) : null}
+
+          {/* Degradado inferior para legibilidad */}
+          <div
             style={{
               position: "absolute",
               inset: 0,
-              width: "1080px",
-              height: "1080px",
-              objectFit: "cover",
-              objectPosition: "50% 35%",
+              background:
+                "linear-gradient(180deg, rgba(0,0,0,0) 40%, rgba(0,0,0,0.45) 70%, rgba(0,0,0,0.78) 100%)",
             }}
           />
-        ) : null}
 
-        {/* Degradado inferior para legibilidad */}
-        <div
-          style={{
-            position: "absolute",
-            inset: 0,
-            background:
-              "linear-gradient(180deg, rgba(0,0,0,0) 40%, rgba(0,0,0,0.45) 70%, rgba(0,0,0,0.78) 100%)",
-          }}
-        />
-
-        {/* Badge rojo superior */}
-        <div
-          style={{
-            position: "absolute",
-            top: "65px",
-            left: "65px",
-            backgroundColor: "#D71919",
-            padding: "8px 20px",
-            display: "flex",
-            alignItems: "center",
-          }}
-        >
-          <span
+          {/* Badge rojo superior */}
+          <div
             style={{
-              color: "#FFFFFF",
-              fontSize: "32px",
-              letterSpacing: "0.02em",
-              lineHeight: 1.1,
+              position: "absolute",
+              top: "65px",
+              left: "65px",
+              backgroundColor: "#D71919",
+              padding: "8px 20px",
+              display: "flex",
+              alignItems: "center",
             }}
           >
-            {badge}
-          </span>
+            <span
+              style={{
+                color: "#FFFFFF",
+                fontSize: "32px",
+                letterSpacing: "0.02em",
+                lineHeight: 1.1,
+              }}
+            >
+              {badge}
+            </span>
+          </div>
+
+          {/* Titular bicolor apilado */}
+          <div
+            style={{
+              position: "absolute",
+              bottom: "95px",
+              left: "65px",
+              width: "950px",
+              display: "flex",
+              flexDirection: "column",
+              gap: "6px",
+            }}
+          >
+            <span
+              style={{
+                color: "#FFFFFF",
+                fontSize: `${titleSize}px`,
+                lineHeight: 1.06,
+                ...(isItalic ? { transform: "skewX(-10deg)" } : {}),
+                ...(whiteShadow ? { textShadow: whiteShadow } : {}),
+              }}
+            >
+              {tituloBlanco}
+            </span>
+            <span
+              style={{
+                color: "#FFD200",
+                fontSize: `${titleSize}px`,
+                lineHeight: 1.06,
+                ...(isItalic ? { transform: "skewX(-10deg)" } : {}),
+                ...(yellowShadowParts.length > 0
+                  ? { textShadow: yellowShadowParts.join(", ") }
+                  : {}),
+              }}
+            >
+              {tituloAmarillo}
+            </span>
+          </div>
+
+          {/* Barra decorativa roja inferior */}
+          <div
+            style={{
+              position: "absolute",
+              top: "1015px",
+              left: "65px",
+              width: "155px",
+              height: "12px",
+              backgroundColor: "#D71919",
+            }}
+          />
         </div>
+      ),
+      {
+        width: 1080,
+        height: 1080,
+        fonts: [
+          {
+            name: "Anton",
+            data: fontData,
+            style: "normal",
+            weight: 400,
+          },
+        ],
+      }
+    );
 
-        {/* Titular bicolor apilado */}
-        <div
-          style={{
-            position: "absolute",
-            bottom: "95px",
-            left: "65px",
-            width: "950px",
-            display: "flex",
-            flexDirection: "column",
-            gap: "6px",
-          }}
-        >
-          <span
-            style={{
-              color: "#FFFFFF",
-              fontSize: `${titleSize}px`,
-              lineHeight: 1.06,
-              transform: skewTransform,
-              textShadow: whiteShadow,
-            }}
-          >
-            {tituloBlanco}
-          </span>
-          <span
-            style={{
-              color: "#FFD200",
-              fontSize: `${titleSize}px`,
-              lineHeight: 1.06,
-              transform: skewTransform,
-              textShadow: yellowShadowParts.length > 0 ? yellowShadowParts.join(", ") : undefined,
-            }}
-          >
-            {tituloAmarillo}
-          </span>
-        </div>
-
-        {/* Barra decorativa roja inferior */}
-        <div
-          style={{
-            position: "absolute",
-            top: "1015px",
-            left: "65px",
-            width: "155px",
-            height: "12px",
-            backgroundColor: "#D71919",
-          }}
-        />
-      </div>
-    ),
-    {
-      width: 1080,
-      height: 1080,
-      fonts: [
-        {
-          name: "Anton",
-          data: fontData,
-          style: "normal",
-          weight: 400,
-        },
-      ],
+    if (sp.get("download") === "1") {
+      response.headers.set("Content-Disposition", `attachment; filename="notii-post-${id}.png"`);
     }
-  );
 
-  if (sp.get("download") === "1") {
-    response.headers.set("Content-Disposition", `attachment; filename="notii-post-${id}.png"`);
+    return response;
+  } catch (err) {
+    console.error("Error renderizando imagen 1080x1080:", err);
+    return new Response("Error al renderizar imagen", { status: 500 });
   }
-
-  return response;
 }

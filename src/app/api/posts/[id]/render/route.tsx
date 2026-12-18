@@ -64,15 +64,18 @@ export async function GET(
     return val.startsWith("https://") ? val : "";
   };
   const imageUrl = pickSafeUrl(requestedImg, post.selected_image_url || "");
-  const layout = sp.get("layout") === "4" ? "4" : "1";
+  const rawLayout = sp.get("layout");
+  const layout =
+    rawLayout === "2" || rawLayout === "3" || rawLayout === "4" ? rawLayout : "1";
+  const gridCount = Number(layout);
   const gridImgs =
-    layout === "4"
+    gridCount > 1
       ? [
           pickSafeUrl(sp.get("img1"), imageUrl),
           pickSafeUrl(sp.get("img2"), imageUrl),
           pickSafeUrl(sp.get("img3"), imageUrl),
           pickSafeUrl(sp.get("img4"), imageUrl),
-        ]
+        ].slice(0, gridCount)
       : [];
 
   const isHex = (v: string | null) => Boolean(v && /^#[0-9a-fA-F]{6}$/.test(v));
@@ -132,7 +135,37 @@ export async function GET(
             overflow: "hidden",
           }}
         >
-          {layout === "4" ? (
+          {layout === "2" ? (
+            <div style={{ position: "absolute", inset: 0, width: "1080px", height: "1080px", display: "flex" }}>
+              {gridImgs.map((gUrl, idx) => (
+                <div key={idx} style={{ width: "540px", height: "1080px", display: "flex", overflow: "hidden", backgroundColor: "#000000" }}>
+                  {gUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={gUrl} alt="" style={{ width: "540px", height: "1080px", objectFit: "cover", objectPosition: "50% 35%" }} />
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          ) : layout === "3" ? (
+            <div style={{ position: "absolute", inset: 0, width: "1080px", height: "1080px", display: "flex" }}>
+              <div style={{ width: "540px", height: "1080px", display: "flex", overflow: "hidden", backgroundColor: "#000000" }}>
+                {gridImgs[0] ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={gridImgs[0]} alt="" style={{ width: "540px", height: "1080px", objectFit: "cover", objectPosition: "50% 35%" }} />
+                ) : null}
+              </div>
+              <div style={{ width: "540px", height: "1080px", display: "flex", flexDirection: "column" }}>
+                {gridImgs.slice(1, 3).map((gUrl, idx) => (
+                  <div key={idx} style={{ width: "540px", height: "540px", display: "flex", overflow: "hidden", backgroundColor: "#000000" }}>
+                    {gUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={gUrl} alt="" style={{ width: "540px", height: "540px", objectFit: "cover", objectPosition: "50% 35%" }} />
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : layout === "4" ? (
             <div
               style={{
                 position: "absolute",

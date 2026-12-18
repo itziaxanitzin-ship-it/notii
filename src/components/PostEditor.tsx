@@ -48,8 +48,8 @@ export function PostEditor({
   const [imgSource, setImgSource] = useState(post.image_source || "");
   const [options, setOptions] = useState<ImageOption[]>(post.image_options_json || []);
 
-  // Collage 1 o 4 fotos
-  const [layoutMode, setLayoutMode] = useState<"1" | "4">("1");
+  // Collage 1, 2, 3 o 4 fotos
+  const [layoutMode, setLayoutMode] = useState<"1" | "2" | "3" | "4">("1");
   const [activeSlot, setActiveSlot] = useState<number>(0);
   const [gridImgs, setGridImgs] = useState<string[]>(() => {
     const opts = (post.image_options_json || []).map((o) => o.url);
@@ -104,8 +104,8 @@ export function PostEditor({
     fontSize > 0 ? fontSize : estimateTitleSize(blanco.toUpperCase(), amarillo.toUpperCase());
 
   const gridQuery =
-    layoutMode === "4"
-      ? `&layout=4&img1=${encodeURIComponent(gridImgs[0] || "")}&img2=${encodeURIComponent(
+    layoutMode !== "1"
+      ? `&layout=${layoutMode}&img1=${encodeURIComponent(gridImgs[0] || "")}&img2=${encodeURIComponent(
           gridImgs[1] || ""
         )}&img3=${encodeURIComponent(gridImgs[2] || "")}&img4=${encodeURIComponent(
           gridImgs[3] || ""
@@ -130,7 +130,7 @@ export function PostEditor({
 
   function handlePointerDown(e: React.PointerEvent<HTMLDivElement>) {
     e.currentTarget.setPointerCapture(e.pointerId);
-    const effectiveMode = layoutMode === "4" ? "text" : dragMode;
+    const effectiveMode = layoutMode !== "1" ? "text" : dragMode;
     dragStartRef.current = {
       clientX: e.clientX,
       clientY: e.clientY,
@@ -145,7 +145,7 @@ export function PostEditor({
 
     const dxPct = ((e.clientX - start.clientX) / canvasWidth) * 100;
     const dyPct = ((e.clientY - start.clientY) / canvasWidth) * 100;
-    const effectiveMode = layoutMode === "4" ? "text" : dragMode;
+    const effectiveMode = layoutMode !== "1" ? "text" : dragMode;
 
     if (effectiveMode === "photo") {
       setPosX(Math.min(100, Math.max(0, start.startX - dxPct)));
@@ -174,7 +174,7 @@ export function PostEditor({
   }
 
   function pickOptionImage(opt: ImageOption) {
-    if (layoutMode === "4") {
+    if (layoutMode !== "1") {
       setGridImgs((prev) => {
         const next = [...prev];
         next[activeSlot] = opt.url;
@@ -236,7 +236,7 @@ export function PostEditor({
       const data = await resp.json();
       if (!resp.ok) throw new Error(data.error || "Error subiendo imagen");
 
-      if (layoutMode === "4") {
+      if (layoutMode !== "1") {
         setGridImgs((prev) => {
           const next = [...prev];
           next[activeSlot] = data.url;
@@ -300,39 +300,37 @@ export function PostEditor({
 
   return (
     <div className="space-y-4 rounded-3xl border border-white/[0.08] bg-[#141923] p-4 shadow-xl shadow-black/40">
-      {/* Barra superior del mini editor: 1 vs 4 fotos + Mover Foto/Texto */}
+      {/* Barra superior del mini editor: 1, 2, 3 o 4 fotos + Mover Foto/Texto */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex rounded-full border border-white/10 bg-[#0B0E14] p-1">
-          <button
-            type="button"
-            onClick={() => setLayoutMode("1")}
-            className={`rounded-full px-3 py-1 text-xs font-bold transition ${
-              layoutMode === "1" ? "bg-white text-black" : "text-zinc-400"
-            }`}
-          >
-            1 Foto
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setLayoutMode("4");
-              setDragMode("text");
-            }}
-            className={`rounded-full px-3 py-1 text-xs font-bold transition ${
-              layoutMode === "4" ? "bg-white text-black" : "text-zinc-400"
-            }`}
-          >
-            4 Fotos
-          </button>
+        <div className="flex items-center rounded-full border border-white/10 bg-[#0B0E14] p-1">
+          <span className="px-2 text-[10px] font-semibold text-zinc-500">Fotos:</span>
+          {(["1", "2", "3", "4"] as const).map((m) => (
+            <button
+              key={m}
+              type="button"
+              onClick={() => {
+                setLayoutMode(m);
+                if (m !== "1") {
+                  setDragMode("text");
+                  if (activeSlot >= Number(m)) setActiveSlot(0);
+                }
+              }}
+              className={`rounded-full px-2.5 py-1 text-xs font-bold transition ${
+                layoutMode === m ? "bg-white text-black" : "text-zinc-400"
+              }`}
+            >
+              {m}
+            </button>
+          ))}
         </div>
 
         <div className="flex rounded-full border border-white/10 bg-[#0B0E14] p-1">
           <button
             type="button"
-            disabled={layoutMode === "4"}
+            disabled={layoutMode !== "1"}
             onClick={() => setDragMode("photo")}
             className={`rounded-full px-3 py-1 text-xs font-bold transition ${
-              layoutMode === "4"
+              layoutMode !== "1"
                 ? "cursor-not-allowed text-zinc-600 line-through"
                 : dragMode === "photo"
                 ? "bg-[#D71919] text-white"
@@ -345,7 +343,7 @@ export function PostEditor({
             type="button"
             onClick={() => setDragMode("text")}
             className={`rounded-full px-3 py-1 text-xs font-bold transition ${
-              dragMode === "text" || layoutMode === "4"
+              dragMode === "text" || layoutMode !== "1"
                 ? "bg-[#FFD200] text-black"
                 : "text-zinc-300"
             }`}
@@ -363,12 +361,12 @@ export function PostEditor({
         </button>
       </div>
 
-      {/* Selector de cuadrante en modo 4 Fotos */}
-      {layoutMode === "4" && (
+      {/* Selector de cuadrante en modo 2, 3 o 4 Fotos */}
+      {layoutMode !== "1" && (
         <div className="flex items-center justify-between gap-2 rounded-2xl border border-white/10 bg-[#0B0E14] px-3 py-2 text-xs">
           <span className="text-zinc-400">Editando cuadro:</span>
           <div className="flex gap-1.5">
-            {[0, 1, 2, 3].map((slot) => (
+            {Array.from({ length: Number(layoutMode) }, (_, slot) => (
               <button
                 key={slot}
                 type="button"
@@ -396,7 +394,37 @@ export function PostEditor({
         style={{ touchAction: "none", fontFamily: "Anton, Impact, sans-serif" }}
         className="relative aspect-square w-full select-none overflow-hidden rounded-2xl border border-white/10 bg-black"
       >
-        {layoutMode === "4" ? (
+        {layoutMode === "2" ? (
+          <div className="pointer-events-none absolute inset-0 grid grid-cols-2">
+            {gridImgs.slice(0, 2).map((gUrl, idx) => (
+              <div key={idx} className={`relative overflow-hidden bg-black ${activeSlot === idx ? "ring-2 ring-inset ring-[#FFD200]" : ""}`}>
+                {gUrl && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={gUrl} alt="" draggable={false} style={{ objectPosition: "50% 35%" }} className="h-full w-full object-cover" />
+                )}
+              </div>
+            ))}
+          </div>
+        ) : layoutMode === "3" ? (
+          <div className="pointer-events-none absolute inset-0 grid grid-cols-2">
+            <div className={`relative overflow-hidden bg-black ${activeSlot === 0 ? "ring-2 ring-inset ring-[#FFD200]" : ""}`}>
+              {gridImgs[0] && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={gridImgs[0]} alt="" draggable={false} style={{ objectPosition: "50% 35%" }} className="h-full w-full object-cover" />
+              )}
+            </div>
+            <div className="grid grid-rows-2">
+              {gridImgs.slice(1, 3).map((gUrl, idx) => (
+                <div key={idx} className={`relative overflow-hidden bg-black ${activeSlot === idx + 1 ? "ring-2 ring-inset ring-[#FFD200]" : ""}`}>
+                  {gUrl && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={gUrl} alt="" draggable={false} style={{ objectPosition: "50% 35%" }} className="h-full w-full object-cover" />
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : layoutMode === "4" ? (
           <div className="pointer-events-none absolute inset-0 grid grid-cols-2 grid-rows-2">
             {gridImgs.map((gUrl, idx) => (
               <div
@@ -475,7 +503,7 @@ export function PostEditor({
             alignItems,
           }}
           className={`pointer-events-none absolute flex flex-col ${
-            dragMode === "text" || layoutMode === "4"
+            dragMode === "text" || layoutMode !== "1"
               ? "rounded-lg outline-dashed outline-1 outline-[#FFD200]/70"
               : ""
           }`}
@@ -557,7 +585,7 @@ export function PostEditor({
       <div className="space-y-2.5">
         <div className="flex items-center justify-between">
           <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-            {layoutMode === "4"
+            {layoutMode !== "1"
               ? `Foto para cuadro #${activeSlot + 1}`
               : `Elige imagen (${options.length})`}
           </span>
@@ -576,7 +604,7 @@ export function PostEditor({
         <div className="no-scrollbar flex gap-2.5 overflow-x-auto pb-1">
           {options.map((opt, idx) => {
             const active =
-              layoutMode === "4" ? gridImgs[activeSlot] === opt.url : selectedImg === opt.url;
+              layoutMode !== "1" ? gridImgs[activeSlot] === opt.url : selectedImg === opt.url;
             return (
               <button
                 key={`${opt.url}-${idx}`}

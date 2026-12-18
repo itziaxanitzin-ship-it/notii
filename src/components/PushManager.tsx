@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
+
+const emptySubscribe = () => () => {};
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array {
   const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
@@ -14,25 +16,30 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array {
 }
 
 export function PushManager({ accessToken }: { accessToken: string }) {
-  const [supported, setSupported] = useState(false);
-  const [permission, setPermission] = useState<NotificationPermission>("default");
-  const [isStandalone, setIsStandalone] = useState(true);
+  const supported = useSyncExternalStore(
+    emptySubscribe,
+    () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window,
+    () => false
+  );
+  const isStandalone = useSyncExternalStore(
+    emptySubscribe,
+    () =>
+      window.matchMedia("(display-mode: standalone)").matches ||
+      Boolean((window.navigator as unknown as { standalone?: boolean }).standalone),
+    () => true
+  );
+  const [permission, setPermission] = useState<NotificationPermission>(() =>
+    typeof window !== "undefined" && "Notification" in window ? Notification.permission : "default"
+  );
   const [busy, setBusy] = useState(false);
   const [testing, setTesting] = useState(false);
   const [statusMsg, setStatusMsg] = useState("");
 
   useEffect(() => {
-    const hasPush = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
-    setSupported(hasPush);
-    if (hasPush) {
-      setPermission(Notification.permission);
+    if (supported) {
       navigator.serviceWorker.register("/sw.js").catch(() => {});
     }
-    const standalone =
-      window.matchMedia("(display-mode: standalone)").matches ||
-      Boolean((window.navigator as unknown as { standalone?: boolean }).standalone);
-    setIsStandalone(standalone);
-  }, []);
+  }, [supported]);
 
   async function subscribe() {
     const vapidKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;

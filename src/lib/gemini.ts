@@ -87,7 +87,7 @@ export async function proposeOptions(
   candidates: CandidateArticle[],
   n = 5,
   shownTitles: string[] = []
-): Promise<ProposedOption[]> {
+): Promise<{ options: ProposedOption[]; geminiError?: string }> {
   const pool = candidates.slice(0, 15).map((c, index) => ({
     index,
     source: c.source,
@@ -96,7 +96,7 @@ export async function proposeOptions(
     summary: c.summary.slice(0, 240),
   }));
 
-  if (pool.length === 0) return [];
+  if (pool.length === 0) return { options: [] };
 
   const prompt = [
     "Eres editor jefe de una página en español de noticias de cine comercial, cine independiente (ej. A24, MUBI, festivales, Obsesión), Marvel, DC y cultura geek.",
@@ -112,6 +112,7 @@ export async function proposeOptions(
     `Noticias:\n${JSON.stringify(pool)}`,
   ].join("\n");
 
+  let lastErr = "";
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const raw = await callGeminiJson<{ opciones?: ProposedOption[] }>(prompt, 0.3);
@@ -133,17 +134,22 @@ export async function proposeOptions(
         });
         if (valid.length >= n) break;
       }
-      if (valid.length > 0) return valid;
+      if (valid.length > 0) return { options: valid };
+      lastErr = "Gemini devolvió opciones vacías.";
     } catch (err) {
-      console.warn(`Gemini proposeOptions intento ${attempt + 1} falló:`, err);
+      lastErr = err instanceof Error ? err.message : String(err);
+      console.warn(`Gemini proposeOptions intento ${attempt + 1} falló:`, lastErr);
     }
   }
 
-  return pool.slice(0, n).map((c) => ({
-    index: c.index,
-    titulo_es: c.title.slice(0, 140),
-    resumen_es: c.summary.slice(0, 200),
-  }));
+  return {
+    options: pool.slice(0, n).map((c) => ({
+      index: c.index,
+      titulo_es: c.title.slice(0, 140),
+      resumen_es: c.summary.slice(0, 200),
+    })),
+    geminiError: lastErr,
+  };
 }
 
 /**

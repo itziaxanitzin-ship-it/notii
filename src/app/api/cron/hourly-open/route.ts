@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
     .order("fetched_at", { ascending: false })
     .limit(60);
 
-  const options = await proposeOptions(
+  const { options } = await proposeOptions(
     candidates.map((c) => ({
       id: c.id,
       source: c.source_name,

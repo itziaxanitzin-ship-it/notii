@@ -44,7 +44,7 @@ export async function POST(
     });
   }
 
-  const options = await proposeOptions(
+  const { options } = await proposeOptions(
     available.map((c) => ({
       id: c.id,
       source: c.source_name,

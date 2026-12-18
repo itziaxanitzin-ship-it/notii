@@ -59,7 +59,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "No hay noticias nuevas en los feeds RSS." }, { status: 404 });
   }
 
-  const options = await proposeOptions(
+  const { options, geminiError } = await proposeOptions(
     candidates.map((c) => ({
       id: c.id,
       source: c.source_name,
@@ -119,5 +119,10 @@ export async function POST(req: NextRequest) {
     await supabase.from("cycle_candidates").insert(candidateRows);
   }
 
-  return NextResponse.json({ ok: true, action: "cycle", cycleId: cycle.id });
+  return NextResponse.json({
+    ok: true,
+    action: "cycle",
+    cycleId: cycle.id,
+    warning: geminiError ? `Gemini falló: ${geminiError}` : undefined,
+  });
 }

@@ -203,6 +203,7 @@ export function NotiiApp() {
       });
       const data = await resp.json();
       if (!resp.ok) throw new Error(data.error || "Error al ejecutar prueba");
+      if (data.warning) setTriggerError(data.warning);
       await loadData();
     } catch (err) {
       setTriggerError(err instanceof Error ? err.message : "Error inesperado");

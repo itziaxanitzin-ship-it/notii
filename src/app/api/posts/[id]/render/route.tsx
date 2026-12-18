@@ -88,6 +88,10 @@ export async function GET(
 
   const posX = clamp(Number(sp.get("posX") ?? 50), 0, 100, 50);
   const posY = clamp(Number(sp.get("posY") ?? 35), 0, 100, 35);
+  const gridPos = [1, 2, 3, 4].map((n) => ({
+    x: clamp(Number(sp.get(`p${n}x`) ?? 50), 0, 100, 50),
+    y: clamp(Number(sp.get(`p${n}y`) ?? 35), 0, 100, 35),
+  }));
   const zoom = clamp(Number(sp.get("zoom") ?? 1), 0.4, 2.5, 1);
   const textX = clamp(Number(sp.get("textX") ?? 6), 0, 60, 6);
   const textY = clamp(Number(sp.get("textY") ?? 72), 12, 88, 72);
@@ -141,7 +145,7 @@ export async function GET(
                 <div key={idx} style={{ width: "540px", height: "1080px", display: "flex", overflow: "hidden", backgroundColor: "#000000" }}>
                   {gUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={gUrl} alt="" style={{ width: "540px", height: "1080px", objectFit: "cover", objectPosition: "50% 35%" }} />
+                    <img src={gUrl} alt="" style={{ width: "540px", height: "1080px", objectFit: "cover", objectPosition: `${gridPos[idx].x}% ${gridPos[idx].y}%` }} />
                   ) : null}
                 </div>
               ))}
@@ -151,7 +155,7 @@ export async function GET(
               <div style={{ width: "540px", height: "1080px", display: "flex", overflow: "hidden", backgroundColor: "#000000" }}>
                 {gridImgs[0] ? (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={gridImgs[0]} alt="" style={{ width: "540px", height: "1080px", objectFit: "cover", objectPosition: "50% 35%" }} />
+                  <img src={gridImgs[0]} alt="" style={{ width: "540px", height: "1080px", objectFit: "cover", objectPosition: `${gridPos[0].x}% ${gridPos[0].y}%` }} />
                 ) : null}
               </div>
               <div style={{ width: "540px", height: "1080px", display: "flex", flexDirection: "column" }}>
@@ -159,7 +163,7 @@ export async function GET(
                   <div key={idx} style={{ width: "540px", height: "540px", display: "flex", overflow: "hidden", backgroundColor: "#000000" }}>
                     {gUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img src={gUrl} alt="" style={{ width: "540px", height: "540px", objectFit: "cover", objectPosition: "50% 35%" }} />
+                      <img src={gUrl} alt="" style={{ width: "540px", height: "540px", objectFit: "cover", objectPosition: `${gridPos[idx + 1].x}% ${gridPos[idx + 1].y}%` }} />
                     ) : null}
                   </div>
                 ))}
@@ -196,7 +200,7 @@ export async function GET(
                         width: "540px",
                         height: "540px",
                         objectFit: "cover",
-                        objectPosition: "50% 35%",
+                        objectPosition: `${gridPos[idx].x}% ${gridPos[idx].y}%`,
                       }}
                     />
                   ) : null}

@@ -57,6 +57,14 @@ export function PostEditor({
     return [opts[0] || base, opts[1] || base, opts[2] || base, opts[3] || base];
   });
 
+  // Posiciones por cuadrante (para 2, 3 o 4 fotos)
+  const [gridPos, setGridPos] = useState<Array<{ x: number; y: number }>>([
+    { x: 50, y: 35 },
+    { x: 50, y: 35 },
+    { x: 50, y: 35 },
+    { x: 50, y: 35 },
+  ]);
+
   // Controles de estilo y mini editor táctil
   const [dragMode, setDragMode] = useState<"photo" | "text">("photo");
   const [posX, setPosX] = useState(50);
@@ -109,7 +117,11 @@ export function PostEditor({
           gridImgs[1] || ""
         )}&img3=${encodeURIComponent(gridImgs[2] || "")}&img4=${encodeURIComponent(
           gridImgs[3] || ""
-        )}`
+        )}&p1x=${Math.round(gridPos[0].x)}&p1y=${Math.round(gridPos[0].y)}&p2x=${Math.round(
+          gridPos[1].x
+        )}&p2y=${Math.round(gridPos[1].y)}&p3x=${Math.round(gridPos[2].x)}&p3y=${Math.round(
+          gridPos[2].y
+        )}&p4x=${Math.round(gridPos[3].x)}&p4y=${Math.round(gridPos[3].y)}`
       : "&layout=1";
 
   const renderUrl = `/api/posts/${post.id}/render?token=${encodeURIComponent(
@@ -130,12 +142,12 @@ export function PostEditor({
 
   function handlePointerDown(e: React.PointerEvent<HTMLDivElement>) {
     e.currentTarget.setPointerCapture(e.pointerId);
-    const effectiveMode = layoutMode !== "1" ? "text" : dragMode;
+    const curPhoto = layoutMode === "1" ? { x: posX, y: posY } : gridPos[activeSlot];
     dragStartRef.current = {
       clientX: e.clientX,
       clientY: e.clientY,
-      startX: effectiveMode === "photo" ? posX : textX,
-      startY: effectiveMode === "photo" ? posY : textY,
+      startX: dragMode === "photo" ? curPhoto.x : textX,
+      startY: dragMode === "photo" ? curPhoto.y : textY,
     };
   }
 
@@ -145,11 +157,18 @@ export function PostEditor({
 
     const dxPct = ((e.clientX - start.clientX) / canvasWidth) * 100;
     const dyPct = ((e.clientY - start.clientY) / canvasWidth) * 100;
-    const effectiveMode = layoutMode !== "1" ? "text" : dragMode;
 
-    if (effectiveMode === "photo") {
-      setPosX(Math.min(100, Math.max(0, start.startX - dxPct)));
-      setPosY(Math.min(100, Math.max(0, start.startY - dyPct)));
+    if (dragMode === "photo") {
+      const nextX = Math.min(100, Math.max(0, start.startX - dxPct));
+      const nextY = Math.min(100, Math.max(0, start.startY - dyPct));
+      if (layoutMode === "1") {
+        setPosX(nextX);
+        setPosY(nextY);
+      } else {
+        setGridPos((prev) =>
+          prev.map((p, i) => (i === activeSlot ? { x: nextX, y: nextY } : p))
+        );
+      }
     } else {
       setTextX(Math.min(60, Math.max(0, start.startX + dxPct)));
       setTextY(Math.min(88, Math.max(12, start.startY + dyPct)));
@@ -163,6 +182,12 @@ export function PostEditor({
   function resetPositions() {
     setPosX(50);
     setPosY(35);
+    setGridPos([
+      { x: 50, y: 35 },
+      { x: 50, y: 35 },
+      { x: 50, y: 35 },
+      { x: 50, y: 35 },
+    ]);
     setZoom(1);
     setGradPct(78);
     setTextX(6);
@@ -327,14 +352,9 @@ export function PostEditor({
         <div className="flex rounded-full border border-white/10 bg-[#0B0E14] p-1">
           <button
             type="button"
-            disabled={layoutMode !== "1"}
             onClick={() => setDragMode("photo")}
             className={`rounded-full px-3 py-1 text-xs font-bold transition ${
-              layoutMode !== "1"
-                ? "cursor-not-allowed text-zinc-600 line-through"
-                : dragMode === "photo"
-                ? "bg-[#D71919] text-white"
-                : "text-zinc-300"
+              dragMode === "photo" ? "bg-[#D71919] text-white" : "text-zinc-300"
             }`}
           >
             Mover Foto
@@ -343,9 +363,7 @@ export function PostEditor({
             type="button"
             onClick={() => setDragMode("text")}
             className={`rounded-full px-3 py-1 text-xs font-bold transition ${
-              dragMode === "text" || layoutMode !== "1"
-                ? "bg-[#FFD200] text-black"
-                : "text-zinc-300"
+              dragMode === "text" ? "bg-[#FFD200] text-black" : "text-zinc-300"
             }`}
           >
             Mover Texto
@@ -400,7 +418,7 @@ export function PostEditor({
               <div key={idx} className={`relative overflow-hidden bg-black ${activeSlot === idx ? "ring-2 ring-inset ring-[#FFD200]" : ""}`}>
                 {gUrl && (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={gUrl} alt="" draggable={false} style={{ objectPosition: "50% 35%" }} className="h-full w-full object-cover" />
+                  <img src={gUrl} alt="" draggable={false} style={{ objectPosition: `${gridPos[idx].x}% ${gridPos[idx].y}%` }} className="h-full w-full object-cover" />
                 )}
               </div>
             ))}
@@ -410,7 +428,7 @@ export function PostEditor({
             <div className={`relative overflow-hidden bg-black ${activeSlot === 0 ? "ring-2 ring-inset ring-[#FFD200]" : ""}`}>
               {gridImgs[0] && (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={gridImgs[0]} alt="" draggable={false} style={{ objectPosition: "50% 35%" }} className="h-full w-full object-cover" />
+                <img src={gridImgs[0]} alt="" draggable={false} style={{ objectPosition: `${gridPos[0].x}% ${gridPos[0].y}%` }} className="h-full w-full object-cover" />
               )}
             </div>
             <div className="grid grid-rows-2">
@@ -418,7 +436,7 @@ export function PostEditor({
                 <div key={idx} className={`relative overflow-hidden bg-black ${activeSlot === idx + 1 ? "ring-2 ring-inset ring-[#FFD200]" : ""}`}>
                   {gUrl && (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={gUrl} alt="" draggable={false} style={{ objectPosition: "50% 35%" }} className="h-full w-full object-cover" />
+                    <img src={gUrl} alt="" draggable={false} style={{ objectPosition: `${gridPos[idx + 1].x}% ${gridPos[idx + 1].y}%` }} className="h-full w-full object-cover" />
                   )}
                 </div>
               ))}
@@ -439,7 +457,7 @@ export function PostEditor({
                     src={gUrl}
                     alt=""
                     draggable={false}
-                    style={{ objectPosition: "50% 35%" }}
+                    style={{ objectPosition: `${gridPos[idx].x}% ${gridPos[idx].y}%` }}
                     className="h-full w-full object-cover"
                   />
                 )}

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import Parser from "rss-parser";
+import * as cheerio from "cheerio";
 import { getAuthenticatedUser } from "@/lib/auth";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import { cleanTrackingUrl } from "@/lib/filters";
@@ -10,9 +11,15 @@ interface RssExtra {
   enclosure?: { url?: string; type?: string };
 }
 
+const BROWSER_UA =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+
 const parser = new Parser<Record<string, unknown>, RssExtra>({
-  timeout: 3500,
-  headers: { "User-Agent": "Mozilla/5.0 (compatible; NotiiBot/1.0)" },
+  timeout: 6000,
+  headers: {
+    "User-Agent": BROWSER_UA,
+    Accept: "application/rss+xml, application/xml, text/xml, */*",
+  },
   customFields: { item: ["media:content", "media:thumbnail"] },
 });
 
@@ -32,6 +39,56 @@ function extractRssImage(item: Parser.Item & RssExtra): string | null {
   return match?.[1] || null;
 }
 
+async function importDirectUrl(rawUrl: string) {
+  const cleanUrl = cleanTrackingUrl(rawUrl);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 7000);
+  const resp = await fetch(cleanUrl, {
+    headers: { "User-Agent": BROWSER_UA },
+    signal: controller.signal,
+  });
+  clearTimeout(timer);
+  if (!resp.ok) throw new Error(`No se pudo abrir la página (HTTP ${resp.status})`);
+
+  const html = await resp.text();
+  const $ = cheerio.load(html.slice(0, 250_000));
+  const title =
+    $('meta[property="og:title"]').attr("content") ||
+    $("title").text() ||
+    cleanUrl;
+  const summary =
+    $('meta[property="og:description"]').attr("content") ||
+    $('meta[name="description"]').attr("content") ||
+    "";
+  const ogImage =
+    $('meta[property="og:image:secure_url"]').attr("content") ||
+    $('meta[property="og:image"]').attr("content") ||
+    null;
+
+  const host = new URL(cleanUrl).hostname.replace(/^www\./, "");
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from("news_items")
+    .upsert(
+      {
+        source_name: host,
+        title: stripHtml(title).slice(0, 240),
+        url: cleanUrl,
+        summary: stripHtml(summary).slice(0, 450),
+        og_image_url: ogImage ? new URL(ogImage, cleanUrl).toString() : null,
+        category: "general",
+        relevance_score: 10,
+        published_at: new Date().toISOString(),
+      },
+      { onConflict: "url" }
+    )
+    .select("id, source_name, title, title_es, summary, summary_es, url, og_image_url, category, published_at")
+    .single();
+
+  if (error) throw new Error(error.message);
+  return data ? [data] : [];
+}
+
 export async function GET(req: NextRequest) {
   const user = await getAuthenticatedUser(req);
   if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
@@ -41,11 +98,30 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Escribe al menos 2 caracteres." }, { status: 400 });
   }
 
-  const supabase = getSupabaseAdmin();
-  const qLower = q.toLowerCase();
-  const safeQ = q.replace(/[%_,()]/g, " ").trim();
+  // Si pegaron un enlace directo (ej. https://deadline.com/...), importarlo al instante
+  if (/^https?:\/\//i.test(q)) {
+    try {
+      const imported = await importDirectUrl(q);
+      return NextResponse.json({ results: imported });
+    } catch (err) {
+      return NextResponse.json(
+        { error: err instanceof Error ? err.message : "No se pudo leer esa URL." },
+        { status: 400 }
+      );
+    }
+  }
 
-  // Buscar en vivo dentro de nuestras fuentes RSS oficiales (sin Google News)
+  const supabase = getSupabaseAdmin();
+  const words = q
+    .toLowerCase()
+    .split(/\s+/)
+    .filter((w) => w.length >= 2);
+  const matchesAllWords = (text: string) => {
+    const low = text.toLowerCase();
+    return words.every((w) => low.includes(w));
+  };
+
+  // 1. Buscar en vivo dentro de nuestras fuentes RSS oficiales (hasta 30 notas por feed)
   const { data: sources } = await supabase
     .from("sources")
     .select("id, name, url, category, weight")
@@ -56,7 +132,7 @@ export async function GET(req: NextRequest) {
     const feedResults = await Promise.allSettled(
       sources.map(async (src) => {
         const parsed = await parser.parseURL(src.url);
-        return { src, items: (parsed.items || []).slice(0, 15) };
+        return { src, items: (parsed.items || []).slice(0, 30) };
       })
     );
 
@@ -81,7 +157,7 @@ export async function GET(req: NextRequest) {
         const link = cleanTrackingUrl(item.link || "");
         if (!title || !link) continue;
 
-        if (`${title} ${summary}`.toLowerCase().includes(qLower)) {
+        if (matchesAllWords(`${title} ${summary} ${link}`)) {
           matchedLive.push({
             source_id: src.id,
             source_name: src.name,
@@ -104,14 +180,21 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  // Devolver resultados desde la base de datos (excluyendo Google News)
-  const { data: results } = await supabase
+  // 2. Buscar en la base de datos por palabra clave principal y filtrar todas las palabras
+  const mainWord = (words[0] || q).replace(/[%_,()]/g, " ").trim();
+  const { data: dbRows } = await supabase
     .from("news_items")
     .select("id, source_name, title, title_es, summary, summary_es, url, og_image_url, category, published_at")
     .neq("source_name", "Google News")
-    .or(`title.ilike.%${safeQ}%,title_es.ilike.%${safeQ}%,summary.ilike.%${safeQ}%,summary_es.ilike.%${safeQ}%`)
+    .or(`title.ilike.%${mainWord}%,title_es.ilike.%${mainWord}%,summary.ilike.%${mainWord}%,summary_es.ilike.%${mainWord}%,url.ilike.%${mainWord}%`)
     .order("published_at", { ascending: false, nullsFirst: false })
-    .limit(20);
+    .limit(40);
 
-  return NextResponse.json({ results: results || [] });
+  const filtered = (dbRows || [])
+    .filter((r) =>
+      matchesAllWords(`${r.title} ${r.title_es || ""} ${r.summary || ""} ${r.summary_es || ""} ${r.url}`)
+    )
+    .slice(0, 20);
+
+  return NextResponse.json({ results: filtered });
 }

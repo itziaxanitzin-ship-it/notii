@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getAuthenticatedUser } from "@/lib/auth";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import { ingestRssFeeds } from "@/lib/rss-fetcher";
-import { proposeOptions } from "@/lib/gemini";
+import { populateCycleCandidates } from "@/lib/cycles";
 
 export async function POST(
   req: NextRequest,
@@ -44,41 +44,14 @@ export async function POST(
     });
   }
 
-  const { options } = await proposeOptions(
-    available.map((c) => ({
-      id: c.id,
-      source: c.source_name,
-      title: c.title,
-      summary: c.summary,
-      link: c.url,
-      category: c.category,
-      relevance_score: c.relevance_score,
-    })),
-    5,
-    rejectedTitles
+  const { candidatesCount } = await populateCycleCandidates(
+    cycleId,
+    available,
+    rejectedTitles,
+    5
   );
 
-  await supabase.from("cycle_candidates").delete().eq("cycle_id", cycleId);
-
-  const candidateRows = [];
-  for (let i = 0; i < options.length; i++) {
-    const opt = options[i];
-    const article = available[opt.index];
-    if (!article) continue;
-
-    await supabase
-      .from("news_items")
-      .update({ title_es: opt.titulo_es, summary_es: opt.resumen_es })
-      .eq("id", article.id);
-
-    candidateRows.push({
-      cycle_id: cycleId,
-      news_item_id: article.id,
-      rank_order: i + 1,
-    });
-  }
-
-  if (candidateRows.length === 0) {
+  if (candidatesCount === 0) {
     return NextResponse.json({
       ok: true,
       empty: true,
@@ -86,11 +59,9 @@ export async function POST(
     });
   }
 
-  await supabase.from("cycle_candidates").insert(candidateRows);
-
   return NextResponse.json({
     ok: true,
     empty: false,
-    candidatesCount: candidateRows.length,
+    candidatesCount,
   });
 }

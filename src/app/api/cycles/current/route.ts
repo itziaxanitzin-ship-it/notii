@@ -38,19 +38,27 @@ export async function GET(req: NextRequest) {
   ]);
 
   const previousCycles = (todayCycles || []).slice(1);
-  const history = await Promise.all(
-    previousCycles.map(async (prev) => {
-      const { data: prevCands } = await supabase
-        .from("cycle_candidates")
-        .select("rank_order, news_items(id, source_name, title, title_es, url)")
-        .eq("cycle_id", prev.id)
-        .order("rank_order", { ascending: true });
-      return {
-        ...prev,
-        candidates: prevCands || [],
-      };
-    })
-  );
+  const prevIds = previousCycles.map((c) => c.id);
+  const { data: allPrevCands } =
+    prevIds.length > 0
+      ? await supabase
+          .from("cycle_candidates")
+          .select("cycle_id, rank_order, news_items(id, source_name, title, title_es, url)")
+          .in("cycle_id", prevIds)
+          .order("rank_order", { ascending: true })
+      : { data: [] };
+
+  const candsByCycle = new Map<string, typeof allPrevCands>();
+  for (const row of allPrevCands || []) {
+    const list = candsByCycle.get(row.cycle_id) || [];
+    list.push(row);
+    candsByCycle.set(row.cycle_id, list);
+  }
+
+  const history = previousCycles.map((prev) => ({
+    ...prev,
+    candidates: candsByCycle.get(prev.id) || [],
+  }));
 
   return NextResponse.json({
     cycle,

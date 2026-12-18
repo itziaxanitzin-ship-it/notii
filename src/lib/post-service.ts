@@ -10,6 +10,16 @@ import { resolveGoogleNewsUrl } from "./google-news";
 export async function createPostForCycle(cycleId: string | null, newsItemId: string) {
   const supabase = getSupabaseAdmin();
 
+  if (cycleId) {
+    const { data: existing } = await supabase
+      .from("posts")
+      .select("*")
+      .eq("cycle_id", cycleId)
+      .eq("news_item_id", newsItemId)
+      .maybeSingle();
+    if (existing) return existing;
+  }
+
   const { data: article, error: artErr } = await supabase
     .from("news_items")
     .select("*")
@@ -52,11 +62,11 @@ export async function createPostForCycle(cycleId: string | null, newsItemId: str
     image_options_json: options,
   };
 
-  const query = cycleId
-    ? supabase.from("posts").upsert(payload, { onConflict: "cycle_id" })
-    : supabase.from("posts").insert(payload);
-
-  const { data: post, error: postErr } = await query.select("*").single();
+  const { data: post, error: postErr } = await supabase
+    .from("posts")
+    .insert(payload)
+    .select("*")
+    .single();
 
   if (postErr) {
     throw new Error(`Error al guardar el post: ${postErr.message}`);

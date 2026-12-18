@@ -736,7 +736,7 @@ export function NotiiApp() {
                                 : selectingId === item.id
                                 ? "Generando..."
                                 : cycle.selected_news_id
-                                ? "Cambiar a esta"
+                                ? "Crear otro post"
                                 : "Elegir noticia"}
                             </button>
                           </div>

@@ -70,7 +70,7 @@ create table if not exists public.cycle_candidates (
 -- 6. Posts generados (texto + plantilla 1080x1080)
 create table if not exists public.posts (
   id uuid primary key default gen_random_uuid(),
-  cycle_id uuid unique references public.hourly_cycles(id) on delete set null,
+  cycle_id uuid references public.hourly_cycles(id) on delete set null,
   news_item_id uuid references public.news_items(id) on delete set null,
   badge text not null default 'NOTICIA',
   titulo_blanco text not null,
@@ -81,7 +81,8 @@ create table if not exists public.posts (
   image_source text check (image_source in ('news_og', 'tmdb_imdb', 'wikipedia', 'ai_generated', 'user_upload')),
   image_options_json jsonb not null default '[]'::jsonb,
   is_copied boolean not null default false,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  unique(cycle_id, news_item_id)
 );
 
 -- 7. Suscripciones Web Push (iOS PWA)

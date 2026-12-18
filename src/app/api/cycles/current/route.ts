@@ -28,7 +28,13 @@ export async function GET(req: NextRequest) {
       .select("rank_order, news_items(id, source_name, title, title_es, summary, summary_es, url, og_image_url, category, relevance_score)")
       .eq("cycle_id", cycle.id)
       .order("rank_order", { ascending: true }),
-    supabase.from("posts").select("*").eq("cycle_id", cycle.id).maybeSingle(),
+    supabase
+      .from("posts")
+      .select("*")
+      .eq("cycle_id", cycle.id)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
   ]);
 
   const previousCycles = (todayCycles || []).slice(1);

@@ -281,7 +281,7 @@ export function PostEditor({
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
         style={{ touchAction: "none", fontFamily: "Anton, Impact, sans-serif" }}
-        className="relative aspect-square w-full select-none overflow-hidden rounded-2xl border border-white/10 bg-[#12161E]"
+        className="relative aspect-square w-full select-none overflow-hidden rounded-2xl border border-white/10 bg-black"
       >
         {selectedImg && (
           // eslint-disable-next-line @next/next/no-img-element
@@ -385,10 +385,10 @@ export function PostEditor({
 
       {/* Control de zoom de foto */}
       <div className="flex items-center gap-3 px-1">
-        <span className="text-[11px] font-medium text-zinc-400">Zoom foto ({zoom.toFixed(1)}x)</span>
+        <span className="text-[11px] font-medium text-zinc-400">Tamaño foto ({zoom.toFixed(1)}x)</span>
         <input
           type="range"
-          min={1}
+          min={0.4}
           max={2.5}
           step={0.05}
           value={zoom}

@@ -74,7 +74,7 @@ export async function GET(
 
   const posX = clamp(Number(sp.get("posX") ?? 50), 0, 100, 50);
   const posY = clamp(Number(sp.get("posY") ?? 35), 0, 100, 35);
-  const zoom = clamp(Number(sp.get("zoom") ?? 1), 1, 2.5, 1);
+  const zoom = clamp(Number(sp.get("zoom") ?? 1), 0.4, 2.5, 1);
   const textX = clamp(Number(sp.get("textX") ?? 6), 0, 60, 6);
   const textY = clamp(Number(sp.get("textY") ?? 72), 12, 88, 72);
 
@@ -104,7 +104,7 @@ export async function GET(
             height: "1080px",
             display: "flex",
             position: "relative",
-            backgroundColor: "#12161E",
+            backgroundColor: "#000000",
             fontFamily: "Anton",
             overflow: "hidden",
           }}
@@ -121,7 +121,7 @@ export async function GET(
                 height: "1080px",
                 objectFit: "cover",
                 objectPosition: `${posX}% ${posY}%`,
-                transform: zoom > 1 ? `scale(${zoom})` : "scale(1)",
+                transform: `scale(${zoom})`,
                 transformOrigin: `${posX}% ${posY}%`,
               }}
             />

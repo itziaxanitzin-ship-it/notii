@@ -9,15 +9,24 @@ export async function GET(req: NextRequest) {
 
   const { dateStr } = getLocalDateParts();
   const supabase = getSupabaseAdmin();
+  const sinceIso = new Date(Date.now() - 24 * 3_600_000).toISOString();
 
-  const { data: today } = await supabase
-    .from("daily_summaries")
-    .select("*")
-    .eq("summary_date", dateStr)
-    .maybeSingle();
+  const [{ data: today }, { data: todayNews }] = await Promise.all([
+    supabase
+      .from("daily_summaries")
+      .select("*")
+      .eq("summary_date", dateStr)
+      .maybeSingle(),
+    supabase
+      .from("news_items")
+      .select("id, source_name, title, title_es, summary, summary_es, url, og_image_url, category, relevance_score, published_at, fetched_at")
+      .gte("fetched_at", sinceIso)
+      .order("fetched_at", { ascending: false })
+      .limit(80),
+  ]);
 
   if (today) {
-    return NextResponse.json({ summary: today });
+    return NextResponse.json({ summary: today, todayNews: todayNews || [] });
   }
 
   const { data: latest } = await supabase
@@ -27,5 +36,5 @@ export async function GET(req: NextRequest) {
     .limit(1)
     .maybeSingle();
 
-  return NextResponse.json({ summary: latest || null });
+  return NextResponse.json({ summary: latest || null, todayNews: todayNews || [] });
 }

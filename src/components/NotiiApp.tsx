@@ -87,6 +87,7 @@ export function NotiiApp() {
   const [countdown, setCountdown] = useState("00:00");
 
   const [summary, setSummary] = useState<DailySummary | null>(null);
+  const [todayNews, setTodayNews] = useState<CandidateNews["news_items"][]>([]);
   const [summaryCat, setSummaryCat] = useState("all");
   const [posts, setPosts] = useState<PostItem[]>([]);
   const [selectedPostId, setSelectedPostId] = useState<string | null>(null);
@@ -142,6 +143,7 @@ export function NotiiApp() {
       setCycleHistory(cycleRes.history || []);
       setActivePost(cycleRes.post || null);
       setSummary(sumRes.summary || null);
+      setTodayNews(sumRes.todayNews || []);
       setPosts(postsRes.posts || []);
       if (showFeedback) {
         setRefreshMsg("Actualizado");
@@ -425,6 +427,9 @@ export function NotiiApp() {
   const highlights = (summary?.highlights_json || []).filter(
     (h) => summaryCat === "all" || h.category === summaryCat
   );
+  const filteredTodayNews = todayNews.filter(
+    (n) => summaryCat === "all" || n.category === summaryCat
+  );
 
   return (
     <div className="mx-auto flex min-h-dvh max-w-md flex-col bg-[#0B0E14] pb-28 text-white">
@@ -483,6 +488,90 @@ export function NotiiApp() {
                 {clearing ? "Borrando..." : "Borrar noticias"}
               </button>
             </div>
+
+            <form onSubmit={handleSearch} className="flex gap-2">
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  if (!e.target.value.trim()) setSearchResults(null);
+                }}
+                placeholder="Buscar noticia oficial (ej. Superman, A24)..."
+                className="flex-1 rounded-2xl border border-white/10 bg-[#141923] px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#FFD200]/70"
+              />
+              <button
+                type="submit"
+                disabled={searching || searchQuery.trim().length < 2}
+                className="shrink-0 rounded-2xl bg-[#FFD200] px-4 py-2.5 text-xs font-bold text-black transition active:scale-95 disabled:opacity-50"
+              >
+                {searching ? "..." : "Buscar"}
+              </button>
+            </form>
+
+            {searchResults !== null && (
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between px-1">
+                  <span className="text-xs font-semibold text-zinc-400">
+                    Resultados oficiales para &ldquo;{searchQuery}&rdquo; ({searchResults.length})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchResults(null);
+                      setSearchQuery("");
+                    }}
+                    className="text-xs font-semibold text-[#FFD200]"
+                  >
+                    Cerrar búsqueda
+                  </button>
+                </div>
+
+                {searchResults.length === 0 ? (
+                  <div className="rounded-2xl border border-white/[0.08] bg-[#141923] p-5 text-center text-xs text-zinc-400">
+                    No se encontraron noticias en las fuentes oficiales con esa palabra.
+                  </div>
+                ) : (
+                  searchResults.map((item) => (
+                    <div
+                      key={item.id}
+                      className="space-y-2 rounded-2xl border border-white/[0.08] bg-[#141923] p-3.5"
+                    >
+                      <div className="flex items-center justify-between text-[11px] text-zinc-400">
+                        <span className="font-bold text-[#FFD200]">{item.source_name}</span>
+                        <span className="uppercase">{item.category}</span>
+                      </div>
+                      <h3 className="text-sm font-bold text-white">
+                        {item.title_es || item.title}
+                      </h3>
+                      {(item.summary_es || item.summary) && (
+                        <p className="line-clamp-2 text-xs text-zinc-400">
+                          {item.summary_es || item.summary}
+                        </p>
+                      )}
+                      <div className="flex items-center justify-between gap-2 pt-1">
+                        <a
+                          href={item.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="rounded-xl border border-white/10 px-3 py-1.5 text-xs text-zinc-300"
+                        >
+                          Nota
+                        </a>
+                        <button
+                          type="button"
+                          disabled={creatingFromSearchId === item.id}
+                          onClick={() => createPostFromSearch(item.id)}
+                          className="flex-1 rounded-xl bg-[#D71919] py-2 text-xs font-bold text-white disabled:opacity-50"
+                        >
+                          {creatingFromSearchId === item.id ? "Creando post..." : "Crear post"}
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
 
             {!cycle ? (
               <div className="rounded-3xl border border-white/[0.08] bg-[#141923] p-6 text-center">
@@ -706,94 +795,10 @@ export function NotiiApp() {
           </section>
         )}
 
-        {/* TAB 2: RESUMEN DEL DÍA + BUSCADOR POR PALABRA */}
+        {/* TAB 2: RESUMEN DEL DÍA */}
         {tab === "resumen" && (
           <section className="space-y-4">
-            <form onSubmit={handleSearch} className="flex gap-2">
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => {
-                  setSearchQuery(e.target.value);
-                  if (!e.target.value.trim()) setSearchResults(null);
-                }}
-                placeholder="Buscar noticia por palabra (ej. Superman, A24)..."
-                className="flex-1 rounded-2xl border border-white/10 bg-[#141923] px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#FFD200]/70"
-              />
-              <button
-                type="submit"
-                disabled={searching || searchQuery.trim().length < 2}
-                className="shrink-0 rounded-2xl bg-[#FFD200] px-4 py-2.5 text-xs font-bold text-black transition active:scale-95 disabled:opacity-50"
-              >
-                {searching ? "..." : "Buscar"}
-              </button>
-            </form>
-
-            {searchResults !== null ? (
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between px-1">
-                  <span className="text-xs font-semibold text-zinc-400">
-                    Resultados para &ldquo;{searchQuery}&rdquo; ({searchResults.length})
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSearchResults(null);
-                      setSearchQuery("");
-                    }}
-                    className="text-xs font-semibold text-[#FFD200]"
-                  >
-                    Cerrar búsqueda
-                  </button>
-                </div>
-
-                {searchResults.length === 0 ? (
-                  <div className="rounded-2xl border border-white/[0.08] bg-[#141923] p-5 text-center text-xs text-zinc-400">
-                    No se encontraron noticias con esa palabra.
-                  </div>
-                ) : (
-                  searchResults.map((item) => (
-                    <div
-                      key={item.id}
-                      className="space-y-2 rounded-2xl border border-white/[0.08] bg-[#141923] p-3.5"
-                    >
-                      <div className="flex items-center justify-between text-[11px] text-zinc-400">
-                        <span className="font-bold text-[#FFD200]">{item.source_name}</span>
-                        <span className="uppercase">{item.category}</span>
-                      </div>
-                      <h3 className="text-sm font-bold text-white">
-                        {item.title_es || item.title}
-                      </h3>
-                      {(item.summary_es || item.summary) && (
-                        <p className="line-clamp-2 text-xs text-zinc-400">
-                          {item.summary_es || item.summary}
-                        </p>
-                      )}
-                      <div className="flex items-center justify-between gap-2 pt-1">
-                        <a
-                          href={item.url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="rounded-xl border border-white/10 px-3 py-1.5 text-xs text-zinc-300"
-                        >
-                          Nota
-                        </a>
-                        <button
-                          type="button"
-                          disabled={creatingFromSearchId === item.id}
-                          onClick={() => createPostFromSearch(item.id)}
-                          className="flex-1 rounded-xl bg-[#D71919] py-2 text-xs font-bold text-white disabled:opacity-50"
-                        >
-                          {creatingFromSearchId === item.id ? "Creando post..." : "Crear post"}
-                        </button>
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
-            ) : (
-              <>
-                <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
+            <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
               {[
                 ["all", "Todo"],
                 ["indie", "Cine Indie"],
@@ -871,7 +876,45 @@ export function NotiiApp() {
                 })}
               </div>
             )}
-              </>
+
+            {filteredTodayNews.length > 0 && (
+              <div className="space-y-2.5 pt-2">
+                <h2 className="px-1 text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                  Todas las noticias guardadas hoy ({filteredTodayNews.length})
+                </h2>
+                {filteredTodayNews.map((item) => (
+                  <div
+                    key={item.id}
+                    className="space-y-2 rounded-2xl border border-white/[0.08] bg-[#141923]/80 p-3.5"
+                  >
+                    <div className="flex items-center justify-between text-[11px] text-zinc-400">
+                      <span className="font-bold text-[#FFD200]">{item.source_name}</span>
+                      <span className="uppercase">{item.category}</span>
+                    </div>
+                    <h3 className="text-sm font-bold text-white">
+                      {item.title_es || item.title}
+                    </h3>
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <a
+                        href={item.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="rounded-xl border border-white/10 px-3 py-1.5 text-xs text-zinc-300"
+                      >
+                        Nota
+                      </a>
+                      <button
+                        type="button"
+                        disabled={creatingFromSearchId === item.id}
+                        onClick={() => createPostFromSearch(item.id)}
+                        className="flex-1 rounded-xl bg-[#D71919] py-2 text-xs font-bold text-white disabled:opacity-50"
+                      >
+                        {creatingFromSearchId === item.id ? "Creando post..." : "Crear post"}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
             )}
           </section>
         )}

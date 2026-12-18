@@ -123,50 +123,63 @@ async function generateGeminiNanoBananaImage(promptText: string): Promise<string
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) return null;
 
-  const model = process.env.GEMINI_IMAGE_MODEL || "gemini-2.5-flash-image";
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+  const models = process.env.GEMINI_IMAGE_MODEL?.trim()
+    ? [process.env.GEMINI_IMAGE_MODEL.trim()]
+    : ["gemini-3.1-flash-lite-image", "gemini-nano-banana-2.1", "gemini-2.5-flash-image"];
 
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 18000);
-    const resp = await fetch(url, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": apiKey,
-      },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: promptText }] }],
-        generationConfig: { responseModalities: ["IMAGE"] },
-      }),
-      signal: controller.signal,
-    });
-    clearTimeout(timer);
+  for (const model of models) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 18000);
+      const resp = await fetch(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey,
+        },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: promptText }] }],
+          generationConfig: { responseModalities: ["IMAGE"] },
+        }),
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
 
-    if (!resp.ok) return null;
-    const data = await resp.json();
-    const parts = (data?.candidates?.[0]?.content?.parts || []) as Array<{
-      inlineData?: { mimeType?: string; data?: string };
-    }>;
-    const imgPart = parts.find((p) => p.inlineData?.data);
-    if (!imgPart?.inlineData?.data) return null;
+      if (!resp.ok) {
+        const errTxt = await resp.text().catch(() => "");
+        console.warn(`Nano Banana (${model}) HTTP ${resp.status}: ${errTxt.slice(0, 150)}`);
+        continue;
+      }
 
-    const mimeType = imgPart.inlineData.mimeType || "image/png";
-    const ext = mimeType.includes("jpeg") ? "jpg" : "png";
-    const buffer = Buffer.from(imgPart.inlineData.data, "base64");
-    const filePath = `ai/nb-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+      const data = await resp.json();
+      const parts = (data?.candidates?.[0]?.content?.parts || []) as Array<{
+        inlineData?: { mimeType?: string; data?: string };
+      }>;
+      const imgPart = parts.find((p) => p.inlineData?.data);
+      if (!imgPart?.inlineData?.data) continue;
 
-    const supabase = getSupabaseAdmin();
-    const { error } = await supabase.storage
-      .from("post-images")
-      .upload(filePath, buffer, { contentType: mimeType, upsert: true });
+      const mimeType = imgPart.inlineData.mimeType || "image/png";
+      const ext = mimeType.includes("jpeg") ? "jpg" : "png";
+      const buffer = Buffer.from(imgPart.inlineData.data, "base64");
+      const filePath = `ai/nb-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
 
-    if (error) return null;
-    const { data: pub } = supabase.storage.from("post-images").getPublicUrl(filePath);
-    return pub.publicUrl;
-  } catch {
-    return null;
+      const supabase = getSupabaseAdmin();
+      const { error } = await supabase.storage
+        .from("post-images")
+        .upload(filePath, buffer, { contentType: mimeType, upsert: true });
+
+      if (error) {
+        console.warn("Error subiendo imagen Nano Banana a Supabase:", error.message);
+        return null;
+      }
+      const { data: pub } = supabase.storage.from("post-images").getPublicUrl(filePath);
+      return pub.publicUrl;
+    } catch (err) {
+      console.warn(`Nano Banana (${model}) error:`, err);
+    }
   }
+  return null;
 }
 
 /**
@@ -174,7 +187,7 @@ async function generateGeminiNanoBananaImage(promptText: string): Promise<string
  * 1) Noticia original (RSS / og:image)
  * 2) TMDB / IMDb (pósters y stills)
  * 3) Wikipedia
- * 4) Generada con IA (Gemini Nano Banana + respaldo Pollinations)
+ * 4) Generada con IA (Gemini Nano Banana)
  */
 export async function collectImageOptions(params: {
   articleUrl: string;
@@ -207,19 +220,7 @@ export async function collectImageOptions(params: {
     pushOpt("tmdb_imdb", u, idx === 0 ? "TMDB / IMDb (Principal)" : `TMDB / IMDb (#${idx + 1})`)
   );
   pushOpt("wikipedia", wikiImg, "Wikipedia");
-
-  if (nanoImg) {
-    pushOpt("ai_generated", nanoImg, "IA (Nano Banana)");
-  } else {
-    const aiPrompt = encodeURIComponent(
-      `cinematic movie still, dramatic lighting, ${aiSubject}, 4k, no text`
-    );
-    pushOpt(
-      "ai_generated",
-      `https://image.pollinations.ai/prompt/${aiPrompt}?width=1080&height=1080&nologo=true`,
-      "Generada con IA"
-    );
-  }
+  pushOpt("ai_generated", nanoImg, "IA (Nano Banana)");
 
   return { options, imdbId: tmdbRes.imdbId };
 }

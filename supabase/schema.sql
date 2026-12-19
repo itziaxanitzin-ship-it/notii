@@ -32,11 +32,20 @@ create table if not exists public.news_items (
   used_for_post boolean not null default false,
   last_shown_at timestamptz,
   published_at timestamptz,
-  fetched_at timestamptz not null default now()
+  fetched_at timestamptz not null default now(),
+  snippet text,
+  ai_category text check (ai_category is null or ai_category in ('cine', 'series', 'anime', 'videojuegos', 'marvel_dc', 'geek')),
+  ai_editorial_score smallint check (ai_editorial_score is null or (ai_editorial_score >= 1 and ai_editorial_score <= 10)),
+  ai_is_filler boolean not null default false,
+  ai_story_key text,
+  ai_classified_at timestamptz,
+  ai_attempts smallint not null default 0
 );
 
 create index if not exists idx_news_items_fetched_at on public.news_items(fetched_at desc);
 create index if not exists idx_news_items_relevance on public.news_items(relevance_score desc);
+create index if not exists idx_news_items_ai_pending on public.news_items(fetched_at desc) where ai_classified_at is null;
+create index if not exists idx_news_items_ai_story_key on public.news_items(ai_story_key) where ai_story_key is not null;
 
 -- 3. Resumen diario
 create table if not exists public.daily_summaries (
@@ -169,3 +178,21 @@ on conflict (url) do nothing;
 -- alter table public.hourly_cycles add column if not exists cycle_minute int not null default 0 check (cycle_minute in (0, 30));
 -- alter table public.hourly_cycles drop constraint if exists hourly_cycles_cycle_date_cycle_hour_key;
 -- alter table public.hourly_cycles add constraint hourly_cycles_cycle_date_hour_minute_key unique (cycle_date, cycle_hour, cycle_minute);
+
+-- Migración: Clasificación editorial con Gemini (CAMBIO FILTROS)
+-- alter table public.news_items
+--   add column if not exists snippet text,
+--   add column if not exists ai_category text,
+--   add column if not exists ai_editorial_score smallint,
+--   add column if not exists ai_is_filler boolean not null default false,
+--   add column if not exists ai_story_key text,
+--   add column if not exists ai_classified_at timestamptz,
+--   add column if not exists ai_attempts smallint not null default 0;
+-- alter table public.news_items drop constraint if exists news_items_ai_category_check;
+-- alter table public.news_items add constraint news_items_ai_category_check
+--   check (ai_category is null or ai_category in ('cine', 'series', 'anime', 'videojuegos', 'marvel_dc', 'geek'));
+-- alter table public.news_items drop constraint if exists news_items_ai_editorial_score_check;
+-- alter table public.news_items add constraint news_items_ai_editorial_score_check
+--   check (ai_editorial_score is null or (ai_editorial_score >= 1 and ai_editorial_score <= 10));
+-- create index if not exists idx_news_items_ai_pending on public.news_items(fetched_at desc) where ai_classified_at is null;
+-- create index if not exists idx_news_items_ai_story_key on public.news_items(ai_story_key) where ai_story_key is not null;

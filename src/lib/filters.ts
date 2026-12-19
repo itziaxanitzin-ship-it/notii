@@ -22,6 +22,18 @@ export interface KeywordGroup {
 }
 
 export const USE_NEW_FILTERS = process.env.USE_NEW_FILTERS !== "false";
+export const USE_AI_CLASSIFIER = process.env.USE_AI_CLASSIFIER === "true";
+
+export const AI_CATEGORIES: readonly Topic[] = [
+  "cine",
+  "series",
+  "anime",
+  "videojuegos",
+  "marvel_dc",
+  "geek",
+] as const;
+
+export const AI_STORY_KEY_REGEX = /^[a-z0-9]+(-[a-z0-9]+){1,7}$/;
 
 export const CONFIG = {
   quotasCycle: {
@@ -158,6 +170,13 @@ export const GOSSIP_EXCLUDE_KEYWORDS: string[] = [
 ];
 
 const KDRAMA_RX = /\b(k-drama|kdrama|korean drama)\b/i;
+
+const GUIDE_EXPLOIT_FANMADE_RX: RegExp[] = [
+  /\bc[oó]mo\s+(conseguir|forzar|desbloquear|obtener)\b/i,
+  /\bhow\s+to\s+(get|unlock|force|find|beat)\b/i,
+  /\b(exploit|exploits|cheat\s+codes?|trucos)\b/i,
+  /\b(what\s+fans\s+can\s+do|fan[- ]made|fan\s+remake|fan\s+remaster)\b/i,
+];
 
 function escapeRegex(term: string): string {
   return term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -310,6 +329,10 @@ export function isExcludedArticle(title: string, summary: string): boolean {
   const haystack = `${title} ${summary}`;
 
   if (KDRAMA_RX.test(haystack)) return true;
+
+  if (GUIDE_EXPLOIT_FANMADE_RX.some((rx) => rx.test(haystack))) {
+    return true;
+  }
 
   if (compiledMusicExclude.some((rx) => rx.test(haystack))) {
     const isMusicException =
@@ -873,4 +896,371 @@ export function isSimilarTitle(a: string, b: string, threshold = 0.55): boolean 
   }
   const ratio = common / Math.min(wa.size, wb.size);
   return ratio >= threshold;
+}
+
+export interface AiClassifiableRow {
+  id?: string;
+  title: string;
+  summary?: string | null;
+  snippet?: string | null;
+  source_name?: string;
+  category: string;
+  relevance_score: number;
+  source_count?: number;
+  published_at?: string | null;
+  fetched_at?: string | null;
+  used_for_post?: boolean;
+  last_shown_at?: string | null;
+  ai_category?: string | null;
+  ai_editorial_score?: number | null;
+  ai_is_filler?: boolean | null;
+  ai_story_key?: string | null;
+  ai_classified_at?: string | null;
+  ai_attempts?: number | null;
+}
+
+export function computeAiFinalScore(
+  editorialScore: number,
+  totalSourceCount: number,
+  publishedAtStr?: string | null,
+  nowMs = Date.now()
+): number {
+  const sourceBonus = Math.min(
+    4,
+    Math.round(1.5 * Math.log2(Math.max(1, totalSourceCount)))
+  );
+  let freshnessBonus = 0;
+  if (publishedAtStr) {
+    const pubMs = new Date(publishedAtStr).getTime();
+    if (!Number.isNaN(pubMs)) {
+      const ageHours = (nowMs - pubMs) / 3_600_000;
+      if (ageHours <= 2) freshnessBonus = 1.5;
+      else if (ageHours <= 6) freshnessBonus = 0.5;
+    }
+  }
+  return editorialScore + sourceBonus + freshnessBonus;
+}
+
+export function getAiCoverageStats(
+  rows: Array<{ title: string; summary?: string | null; ai_classified_at?: string | null }>
+): { eligible: number; classified: number; ratio: number } {
+  let eligible = 0;
+  let classified = 0;
+  for (const r of rows) {
+    if (isExcludedArticle(r.title, r.summary || "")) continue;
+    eligible += 1;
+    if (r.ai_classified_at) classified += 1;
+  }
+  return {
+    eligible,
+    classified,
+    ratio: eligible > 0 ? classified / eligible : 0,
+  };
+}
+
+export function groupByAiStoryKey<T extends AiClassifiableRow>(
+  rows: T[],
+  weightBySource: Map<string, number>,
+  nowMs = Date.now()
+): Array<T & { aiFinalScore: number; totalSourceCount: number; topic: Topic }> {
+  interface Group {
+    key: string | null;
+    items: T[];
+  }
+  const byKey = new Map<string, Group>();
+  const unkeyedGroups: Group[] = [];
+
+  for (const row of rows) {
+    const key = row.ai_story_key?.trim() || null;
+    if (key) {
+      const existing = byKey.get(key);
+      if (existing) {
+        existing.items.push(row);
+      } else {
+        byKey.set(key, { key, items: [row] });
+      }
+      continue;
+    }
+
+    const matched = unkeyedGroups.find((g) =>
+      g.items.some((it) => isSimilarTitle(it.title, row.title))
+    );
+    if (matched) {
+      matched.items.push(row);
+    } else {
+      unkeyedGroups.push({ key: null, items: [row] });
+    }
+  }
+
+  const allGroups = [...byKey.values(), ...unkeyedGroups];
+  const representatives: Array<
+    T & { aiFinalScore: number; totalSourceCount: number; topic: Topic }
+  > = [];
+
+  for (const group of allGroups) {
+    let totalSourceCount = 0;
+    let best = group.items[0];
+    let bestWeight = weightBySource.get(best.source_name || "") ?? 2;
+
+    for (const item of group.items) {
+      const sc = Math.max(1, item.source_count ?? 1);
+      totalSourceCount += sc;
+
+      const w = weightBySource.get(item.source_name || "") ?? 2;
+      const bestSc = Math.max(1, best.source_count ?? 1);
+      const itemEd = item.ai_editorial_score ?? 0;
+      const bestEd = best.ai_editorial_score ?? 0;
+      const itemPub = new Date(item.published_at || item.fetched_at || 0).getTime();
+      const bestPub = new Date(best.published_at || best.fetched_at || 0).getTime();
+
+      if (
+        sc > bestSc ||
+        (sc === bestSc && w > bestWeight) ||
+        (sc === bestSc && w === bestWeight && itemEd > bestEd) ||
+        (sc === bestSc && w === bestWeight && itemEd === bestEd && itemPub > bestPub)
+      ) {
+        best = item;
+        bestWeight = w;
+      }
+    }
+
+    const topic = (
+      AI_CATEGORIES.includes(best.ai_category as Topic)
+        ? best.ai_category
+        : detectTopic(best.title, best.summary || "", best.category)
+    ) as Topic;
+    const editorialScore = best.ai_editorial_score ?? 5;
+    const aiFinalScore = computeAiFinalScore(
+      editorialScore,
+      totalSourceCount,
+      best.published_at || best.fetched_at,
+      nowMs
+    );
+
+    representatives.push({
+      ...best,
+      category: topic,
+      topic,
+      source_count: totalSourceCount,
+      totalSourceCount,
+      aiFinalScore,
+      relevance_score: Math.round(aiFinalScore),
+    });
+  }
+
+  return representatives.sort(
+    (a, b) =>
+      b.aiFinalScore - a.aiFinalScore ||
+      (b.ai_editorial_score ?? 0) - (a.ai_editorial_score ?? 0) ||
+      b.totalSourceCount - a.totalSourceCount
+  );
+}
+
+export function pickBalancedAi<
+  T extends AiClassifiableRow & {
+    aiFinalScore: number;
+    totalSourceCount: number;
+    topic?: Topic;
+  },
+>(
+  items: T[],
+  total = CONFIG.cycleTotal,
+  quotas: Record<Topic, number> = CONFIG.quotasCycle
+): T[] {
+  const sorted = [...items].sort(
+    (a, b) =>
+      b.aiFinalScore - a.aiFinalScore ||
+      (b.ai_editorial_score ?? 0) - (a.ai_editorial_score ?? 0) ||
+      b.totalSourceCount - a.totalSourceCount
+  );
+
+  const getTopic = (item: T): Topic => {
+    const raw = (item.ai_category || item.topic || item.category) as Topic | undefined;
+    if (raw && raw in quotas) return raw;
+    return SOURCE_CATEGORY_FALLBACK[item.category || ""] || "cine";
+  };
+
+  const byTopic: Partial<Record<Topic, T[]>> = {};
+  for (const item of sorted) {
+    const t = getTopic(item);
+    if (!byTopic[t]) byTopic[t] = [];
+    byTopic[t]!.push(item);
+  }
+
+  const picked: T[] = [];
+  const pickedSet = new Set<T>();
+  const counts: Record<Topic, number> = {
+    cine: 0,
+    series: 0,
+    anime: 0,
+    videojuegos: 0,
+    geek: 0,
+    marvel_dc: 0,
+  };
+  const sourceCounts: Record<string, number> = {};
+  const storyAngles = new Map<string, Set<StoryAngle>>();
+  let recomendacionCount = 0;
+
+  const passesFloor = (item: T, topic: Topic, minFinalScore: number): boolean => {
+    const edScore = item.ai_editorial_score ?? 0;
+    if (topic === "marvel_dc" && edScore < 7) return false;
+    if (item.aiFinalScore >= minFinalScore) return true;
+    // Exención de piso >= 7 solo si tiene >= 3 fuentes, no es filler y editorial >= 6
+    if (
+      minFinalScore >= 7 &&
+      item.totalSourceCount >= 3 &&
+      !item.ai_is_filler &&
+      edScore >= 6
+    ) {
+      return true;
+    }
+    return false;
+  };
+
+  const tryPick = (item: T, topic: Topic, minFinalScore: number): boolean => {
+    if (picked.length >= total || pickedSet.has(item)) return false;
+    if (!passesFloor(item, topic, minFinalScore)) return false;
+
+    const src = item.source_name || "";
+    if (src && (sourceCounts[src] ?? 0) >= CONFIG.maxPerSource) return false;
+
+    const angle = detectStoryAngle(item.title || "", item.summary || "");
+    if (angle === "recomendacion" && recomendacionCount >= 1) return false;
+
+    const keys = item.ai_story_key
+      ? [item.ai_story_key]
+      : extractStoryKeys(item.title || "", item.summary || "");
+
+    for (const k of keys) {
+      const existingAngles = storyAngles.get(k);
+      if (existingAngles) {
+        if (existingAngles.size >= CONFIG.maxPerStory) return false;
+        if (existingAngles.has(angle)) return false;
+      }
+    }
+
+    for (const k of keys) {
+      if (!storyAngles.has(k)) storyAngles.set(k, new Set());
+      storyAngles.get(k)!.add(angle);
+    }
+    if (angle === "recomendacion") recomendacionCount += 1;
+    if (src) sourceCounts[src] = (sourceCounts[src] ?? 0) + 1;
+    picked.push(item);
+    pickedSet.add(item);
+    counts[topic] += 1;
+    return true;
+  };
+
+  // 0ª pasada: cupo indie/festivales/autor dentro de cine (piso 6)
+  for (const item of byTopic.cine || []) {
+    if (isIndieContent(item.title || "", item.summary || "") && tryPick(item, "cine", 6)) {
+      break;
+    }
+  }
+
+  // 1ª pasada: mínimo 1 por tema solo si el mejor candidato llega a aiFinalScore >= 6
+  for (const topicKey of Object.keys(quotas) as Topic[]) {
+    if (picked.length >= total || counts[topicKey] >= 1) continue;
+    for (const item of byTopic[topicKey] || []) {
+      if (tryPick(item, topicKey, 6)) break;
+    }
+  }
+
+  // 2ª pasada: relleno respetando topes por tema con piso aiFinalScore >= 7 (o exención)
+  for (const item of sorted) {
+    if (picked.length >= total) break;
+    const t = getTopic(item);
+    if (counts[t] >= quotas[t]) continue;
+    tryPick(item, t, 7);
+  }
+
+  // 3ª pasada: relajar topes excepto marvel_dc (con piso aiFinalScore >= 7)
+  if (picked.length < total) {
+    for (const item of sorted) {
+      if (picked.length >= total) break;
+      const t = getTopic(item);
+      if (t === "marvel_dc" && counts.marvel_dc >= quotas.marvel_dc) continue;
+      tryPick(item, t, 7);
+    }
+  }
+
+  return picked;
+}
+
+export function selectSummaryNewsAi<T extends AiClassifiableRow>(
+  rows: T[],
+  weightBySource: Map<string, number>,
+  total = CONFIG.summaryTotal,
+  nowMs = Date.now()
+): T[] {
+  const published = rows
+    .filter((r) => r.used_for_post)
+    .sort((a, b) => (b.ai_editorial_score ?? b.relevance_score) - (a.ai_editorial_score ?? a.relevance_score));
+
+  if (published.length >= total) {
+    return published.slice(0, total);
+  }
+
+  const picked: T[] = [...published];
+  const usedIds = new Set(picked.map((r) => r.id || r.title));
+
+  const mainPoolRaw = rows.filter((r) => {
+    if (r.used_for_post || usedIds.has(r.id || r.title)) return false;
+    if (!r.ai_classified_at || r.ai_is_filler) return false;
+    if (r.ai_category === "marvel_dc" && (r.ai_editorial_score ?? 0) < 7) return false;
+    return !isExcludedArticle(r.title, r.summary || "");
+  });
+
+  // (b) Propuestas por el sistema en el pool principal
+  const proposedMain = groupByAiStoryKey(
+    mainPoolRaw.filter((r) => Boolean(r.last_shown_at)),
+    weightBySource,
+    nowMs
+  );
+  if (proposedMain.length > 0 && picked.length < total) {
+    const chosen = pickBalancedAi(proposedMain, total - picked.length, CONFIG.quotasCycle);
+    for (const item of chosen) {
+      picked.push(item);
+      usedIds.add(item.id || item.title);
+    }
+  }
+
+  // (c) Relleno con pool principal restante
+  if (picked.length < total) {
+    const restMain = groupByAiStoryKey(
+      mainPoolRaw.filter((r) => !usedIds.has(r.id || r.title)),
+      weightBySource,
+      nowMs
+    );
+    const fill = pickBalancedAi(restMain, total - picked.length, CONFIG.quotasCycle);
+    for (const item of fill) {
+      picked.push(item);
+      usedIds.add(item.id || item.title);
+    }
+  }
+
+  // (d) Pool de respaldo (solo ai_classified_at IS NULL, con isImportantMarvelDc para marvel_dc)
+  if (picked.length < total) {
+    const backfillRaw = rows.filter((r) => {
+      if (r.used_for_post || usedIds.has(r.id || r.title)) return false;
+      if (r.ai_classified_at) return false;
+      if (isExcludedArticle(r.title, r.summary || "")) return false;
+      const topic = detectTopic(r.title, r.summary || "", r.category);
+      if (topic === "marvel_dc") {
+        return isImportantMarvelDc(r.title, r.summary || "", r.source_count ?? 1, r.source_name || "");
+      }
+      return true;
+    });
+    if (backfillRaw.length > 0) {
+      const deduped = dedupeByStoryAndAngle(backfillRaw);
+      const norm = pickTopPerTopicAndNormalize(deduped, CONFIG.poolPerTopic);
+      const backfill = pickBalanced(norm, total - picked.length, CONFIG.quotasCycle, 5);
+      for (const item of backfill) {
+        picked.push(item);
+        usedIds.add(item.id || item.title);
+      }
+    }
+  }
+
+  return picked.slice(0, total);
 }

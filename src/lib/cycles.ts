@@ -23,6 +23,7 @@ export async function populateCycleCandidates(
       link: c.url,
       category: c.category,
       relevance_score: c.relevance_score,
+      source_count: c.source_count,
     })),
     count,
     shownTitles

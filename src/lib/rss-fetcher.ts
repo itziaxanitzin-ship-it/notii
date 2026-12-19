@@ -7,14 +7,19 @@ import {
   detectStoryAngle,
   detectStoryKey,
   detectTopic,
+  getAiCoverageStats,
+  groupByAiStoryKey,
   isExcludedArticle,
   isImportantMarvelDc,
   isSimilarTitle,
   pickBalanced,
+  pickBalancedAi,
   pickTopPerTopicAndNormalize,
   rescoreNewsRows,
   scoreArticle,
+  selectSummaryNewsAi,
   selectSummaryNewsFromDb,
+  USE_AI_CLASSIFIER,
   USE_NEW_FILTERS,
   type StoryAngle,
   type Topic,
@@ -65,6 +70,7 @@ export interface IngestedNewsItem {
   url: string;
   summary: string;
   summary_es?: string | null;
+  snippet?: string | null;
   og_image_url: string | null;
   category: string;
   relevance_score: number;
@@ -74,6 +80,12 @@ export interface IngestedNewsItem {
   fetched_at?: string | null;
   used_for_post?: boolean;
   last_shown_at?: string | null;
+  ai_category?: string | null;
+  ai_editorial_score?: number | null;
+  ai_is_filler?: boolean | null;
+  ai_story_key?: string | null;
+  ai_classified_at?: string | null;
+  ai_attempts?: number | null;
 }
 
 function countByTopic(items: Array<{ category: string }>): Record<string, number> {
@@ -215,6 +227,7 @@ export async function ingestRssFeedsOnly(maxAgeHours = 24): Promise<{
     title: string;
     url: string;
     summary: string;
+    snippet: string;
     og_image_url: string | null;
     category: string;
     topic: Topic;
@@ -256,15 +269,6 @@ export async function ingestRssFeedsOnly(maxAgeHours = 24): Promise<{
       }
     }
 
-    if (
-      USE_NEW_FILTERS &&
-      item.topic === "marvel_dc" &&
-      !isImportantMarvelDc(item.title, item.summary, distinctSources.size, item.source_name)
-    ) {
-      bumpDiscard("marvel_dc_not_important");
-      continue;
-    }
-
     const relevanceScore = scoreArticle(
       item.title,
       item.summary,
@@ -280,6 +284,7 @@ export async function ingestRssFeedsOnly(maxAgeHours = 24): Promise<{
       title: item.title,
       url: item.url,
       summary: item.summary,
+      snippet: item.summary.slice(0, 220),
       og_image_url: item.og_image_url,
       category: item.topic,
       topic: item.topic,
@@ -296,10 +301,22 @@ export async function ingestRssFeedsOnly(maxAgeHours = 24): Promise<{
   }
 
   const deduped = USE_NEW_FILTERS ? dedupeByStoryAndAngle(candidates) : candidates;
-  const topCandidates = deduped
-    .sort((a, b) => b.relevance_score - a.relevance_score)
-    .slice(0, 60)
-    .map(({ topic: _topic, sourceCount: _sc, ...row }) => row);
+  const byFeed = new Map<string, typeof deduped>();
+  for (const c of deduped) {
+    const list = byFeed.get(c.source_name) || [];
+    list.push(c);
+    byFeed.set(c.source_name, list);
+  }
+
+  const perFeedCapped: typeof deduped = [];
+  for (const list of byFeed.values()) {
+    const sorted = [...list].sort(
+      (a, b) => b.source_count - a.source_count || b.relevance_score - a.relevance_score
+    );
+    perFeedCapped.push(...sorted.slice(0, 6));
+  }
+
+  const topCandidates = perFeedCapped.map(({ topic: _topic, sourceCount: _sc, ...row }) => row);
 
   if (topCandidates.length > 0) {
     await supabase.from("news_items").upsert(topCandidates, { onConflict: "url", ignoreDuplicates: true });
@@ -320,10 +337,11 @@ export async function ingestRssFeedsOnly(maxAgeHours = 24): Promise<{
  * Lee noticias recientes de Supabase y recalcula su relevance_score al vuelo
  * usando la misma función scoreArticle y los pesos actuales de sources.
  */
-export async function fetchAndRescoreRecentNews(
+async function fetchRecentNewsWithWeights(
   maxAgeHours = 24,
-  onlyUnused = false
-): Promise<IngestedNewsItem[]> {
+  onlyUnused = false,
+  rowLimit = 250
+): Promise<{ rows: IngestedNewsItem[]; weightMap: Map<string, number> }> {
   const supabase = getSupabaseAdmin();
   const nowMs = Date.now();
   const cutoffIso = new Date(nowMs - maxAgeHours * 3_600_000).toISOString();
@@ -331,11 +349,11 @@ export async function fetchAndRescoreRecentNews(
   let query = supabase
     .from("news_items")
     .select(
-      "id, source_name, title, title_es, url, summary, summary_es, og_image_url, category, relevance_score, source_count, published_at, fetched_at, used_for_post, last_shown_at"
+      "id, source_name, title, title_es, url, summary, summary_es, snippet, og_image_url, category, relevance_score, source_count, published_at, fetched_at, used_for_post, last_shown_at, ai_category, ai_editorial_score, ai_is_filler, ai_story_key, ai_classified_at, ai_attempts"
     )
     .gte("fetched_at", cutoffIso)
     .order("fetched_at", { ascending: false })
-    .limit(200);
+    .limit(rowLimit);
 
   if (onlyUnused) {
     query = query.eq("used_for_post", false);
@@ -351,7 +369,18 @@ export async function fetchAndRescoreRecentNews(
     weightMap.set(s.name, s.weight ?? 2);
   }
 
-  return rescoreNewsRows((rows || []) as IngestedNewsItem[], weightMap, nowMs);
+  return {
+    rows: rescoreNewsRows((rows || []) as IngestedNewsItem[], weightMap, nowMs),
+    weightMap,
+  };
+}
+
+export async function fetchAndRescoreRecentNews(
+  maxAgeHours = 24,
+  onlyUnused = false
+): Promise<IngestedNewsItem[]> {
+  const { rows } = await fetchRecentNewsWithWeights(maxAgeHours, onlyUnused);
+  return rows;
 }
 
 /**
@@ -360,13 +389,80 @@ export async function fetchAndRescoreRecentNews(
  */
 export async function selectCycleCandidatesFromDb(maxAgeHours = 24): Promise<IngestedNewsItem[]> {
   const nowMs = Date.now();
-  const allRows = await fetchAndRescoreRecentNews(maxAgeHours, true);
+  const { rows: rows24h, weightMap } = await fetchRecentNewsWithWeights(maxAgeHours, true);
 
   if (!USE_NEW_FILTERS) {
-    return [...allRows].sort((a, b) => b.relevance_score - a.relevance_score).slice(0, 15);
+    return [...rows24h].sort((a, b) => b.relevance_score - a.relevance_score).slice(0, 15);
   }
 
-  const filteredRows = allRows.filter((r) => {
+  const coverage = getAiCoverageStats(rows24h);
+  const useAiMode = USE_AI_CLASSIFIER && coverage.ratio >= 0.5;
+
+  if (USE_AI_CLASSIFIER && !useAiMode) {
+    console.warn(
+      `[cycle-select] Cobertura IA insuficiente (${Math.round(coverage.ratio * 100)}%, ${coverage.classified}/${coverage.eligible}), degradando a modo legacy.`
+    );
+  }
+
+  if (useAiMode) {
+    const { rows: rows48h } = await fetchRecentNewsWithWeights(48, true, 400);
+    const cooldownCutoffMs = nowMs - CONFIG.reshowCooldownHours * 3_600_000;
+
+    const mainPoolRaw = rows48h.filter((r) => {
+      if (isExcludedArticle(r.title, r.summary || "")) return false;
+      if (!r.ai_classified_at || r.ai_is_filler) return false;
+      if (r.ai_category === "marvel_dc" && (r.ai_editorial_score ?? 0) < 7) return false;
+      return true;
+    });
+
+    const groupedMain = groupByAiStoryKey(mainPoolRaw, weightMap, nowMs);
+    const notRecentlyShown = groupedMain.filter(
+      (r) => !r.last_shown_at || new Date(r.last_shown_at).getTime() < cooldownCutoffMs
+    );
+    const mainSource = notRecentlyShown.length >= CONFIG.cycleTotal ? notRecentlyShown : groupedMain;
+    const picked: IngestedNewsItem[] = pickBalancedAi(
+      mainSource,
+      CONFIG.cycleTotal,
+      CONFIG.quotasCycle
+    );
+
+    if (picked.length < CONFIG.cycleTotal) {
+      const pickedIds = new Set(picked.map((p) => p.id));
+      const backfillRaw = rows24h.filter((r) => {
+        if (pickedIds.has(r.id) || r.ai_classified_at) return false;
+        if (isExcludedArticle(r.title, r.summary || "")) return false;
+        if (
+          r.category === "marvel_dc" &&
+          !isImportantMarvelDc(r.title, r.summary || "", r.source_count ?? 1, r.source_name)
+        ) {
+          return false;
+        }
+        return true;
+      });
+      if (backfillRaw.length > 0) {
+        const normBackfill = pickTopPerTopicAndNormalize(backfillRaw, CONFIG.poolPerTopic);
+        const backfill = pickBalanced(
+          normBackfill,
+          CONFIG.cycleTotal - picked.length,
+          CONFIG.quotasCycle,
+          CONFIG.minScoreFloor
+        );
+        picked.push(...backfill);
+      }
+    }
+
+    console.log(
+      "[cycle-select:ai] Cobertura:",
+      `${Math.round(coverage.ratio * 100)}%`,
+      "| Pool principal:",
+      countByTopic(groupedMain),
+      "-> Seleccionadas:",
+      countByTopic(picked)
+    );
+    return picked.slice(0, CONFIG.cycleTotal);
+  }
+
+  const filteredRows = rows24h.filter((r) => {
     if (isExcludedArticle(r.title, r.summary || "")) return false;
     if (
       r.category === "marvel_dc" &&
@@ -406,7 +502,21 @@ export async function selectCycleCandidatesFromDb(maxAgeHours = 24): Promise<Ing
  * y devuelve exactamente las 15 noticias seleccionadas.
  */
 export async function getSummaryNewsSelectionFromDb(maxAgeHours = 24): Promise<IngestedNewsItem[]> {
-  const allRows = await fetchAndRescoreRecentNews(maxAgeHours, false);
+  const nowMs = Date.now();
+  const { rows: allRows, weightMap } = await fetchRecentNewsWithWeights(maxAgeHours, false);
+  const coverage = getAiCoverageStats(allRows);
+  const useAiMode = USE_AI_CLASSIFIER && coverage.ratio >= 0.5;
+
+  if (USE_AI_CLASSIFIER && !useAiMode) {
+    console.warn(
+      `[summary-select] Cobertura IA insuficiente (${Math.round(coverage.ratio * 100)}%, ${coverage.classified}/${coverage.eligible}), degradando a modo legacy.`
+    );
+  }
+
+  if (useAiMode) {
+    return selectSummaryNewsAi(allRows, weightMap, CONFIG.summaryTotal, nowMs);
+  }
+
   return selectSummaryNewsFromDb(allRows, CONFIG.summaryTotal);
 }
 

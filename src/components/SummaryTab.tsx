@@ -121,7 +121,7 @@ export function SummaryTab({
       {filteredTodayNews.length > 0 && (
         <div className="space-y-2.5 pt-2">
           <h2 className="px-1 text-xs font-semibold uppercase tracking-wider text-zinc-400">
-            Todas las noticias guardadas hoy ({filteredTodayNews.length})
+            Selección de noticias de hoy ({filteredTodayNews.length})
           </h2>
           {filteredTodayNews.map((item) => (
             <div

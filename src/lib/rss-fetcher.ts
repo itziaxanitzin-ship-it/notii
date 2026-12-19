@@ -12,7 +12,9 @@ import {
   isSimilarTitle,
   pickBalanced,
   pickTopPerTopicAndNormalize,
+  rescoreNewsRows,
   scoreArticle,
+  selectSummaryNewsFromDb,
   USE_NEW_FILTERS,
   type StoryAngle,
   type Topic,
@@ -67,7 +69,10 @@ export interface IngestedNewsItem {
   category: string;
   relevance_score: number;
   normalized_score?: number;
+  source_count?: number;
   published_at: string | null;
+  fetched_at?: string | null;
+  used_for_post?: boolean;
   last_shown_at?: string | null;
 }
 
@@ -81,6 +86,7 @@ function countByTopic(items: Array<{ category: string }>): Record<string, number
 
 /**
  * Ingesta pura de feeds RSS en paralelo: guarda hasta 60 artículos con detectTopic
+ * y source_count, incrementa source_count de duplicados recientes de otras fuentes,
  * y limpia news_items no usados con más de 7 días.
  */
 export async function ingestRssFeedsOnly(maxAgeHours = 24): Promise<{
@@ -120,11 +126,11 @@ export async function ingestRssFeedsOnly(maxAgeHours = 24): Promise<{
   const sinceIso = new Date(nowMs - 48 * 3_600_000).toISOString();
   const { data: recentDb } = await supabase
     .from("news_items")
-    .select("title, url, source_name")
+    .select("id, title, url, source_name, source_count")
     .gte("fetched_at", sinceIso);
 
   const existingUrls = new Set((recentDb || []).map((r) => r.url));
-  const existingTitles = (recentDb || []).map((r) => r.title);
+  const dbSourceBump = new Map<string, number>();
 
   interface RawCandidate {
     source_id: string;
@@ -212,13 +218,19 @@ export async function ingestRssFeedsOnly(maxAgeHours = 24): Promise<{
     og_image_url: string | null;
     category: string;
     topic: Topic;
+    source_count: number;
     sourceCount: number;
     relevance_score: number;
     published_at: string | null;
   }> = [];
 
   for (const item of rawItems) {
-    if (existingTitles.some((t) => isSimilarTitle(item.title, t))) {
+    const matchedDb = (recentDb || []).find((dbRow) => isSimilarTitle(item.title, dbRow.title));
+    if (matchedDb) {
+      if (matchedDb.source_name !== item.source_name) {
+        const nextCount = (dbSourceBump.get(matchedDb.id) ?? matchedDb.source_count ?? 1) + 1;
+        dbSourceBump.set(matchedDb.id, nextCount);
+      }
       bumpDiscard("duplicate_db_title");
       continue;
     }
@@ -227,7 +239,6 @@ export async function ingestRssFeedsOnly(maxAgeHours = 24): Promise<{
       continue;
     }
 
-    // Contar fuentes distintas que cubren exactamente la misma historia (título similar o mismo primaryStoryKey + angle)
     const distinctSources = new Set<string>([item.source_name]);
     for (const other of rawItems) {
       if (other.source_name === item.source_name) continue;
@@ -272,10 +283,16 @@ export async function ingestRssFeedsOnly(maxAgeHours = 24): Promise<{
       og_image_url: item.og_image_url,
       category: item.topic,
       topic: item.topic,
+      source_count: distinctSources.size,
       sourceCount: distinctSources.size,
       relevance_score: relevanceScore,
       published_at: item.pubDate.toISOString(),
     });
+  }
+
+  // Incrementar source_count de filas existentes que fueron replicadas por otra fuente en este lote
+  for (const [id, nextCount] of dbSourceBump.entries()) {
+    await supabase.from("news_items").update({ source_count: nextCount }).eq("id", id);
   }
 
   const deduped = USE_NEW_FILTERS ? dedupeByStoryAndAngle(candidates) : candidates;
@@ -288,7 +305,6 @@ export async function ingestRssFeedsOnly(maxAgeHours = 24): Promise<{
     await supabase.from("news_items").upsert(topCandidates, { onConflict: "url", ignoreDuplicates: true });
   }
 
-  // Retención: borrar news_items no usados con más de 7 días
   const retentionIso = new Date(nowMs - CONFIG.retentionDays * 24 * 3_600_000).toISOString();
   await supabase
     .from("news_items")
@@ -301,34 +317,71 @@ export async function ingestRssFeedsOnly(maxAgeHours = 24): Promise<{
 }
 
 /**
- * Lee candidatos desde Supabase (sin hacer fetch RSS) y selecciona 15 balanceados
- * respetando el cooldown de 6h (last_shown_at) y percentil por tema.
+ * Lee noticias recientes de Supabase y recalcula su relevance_score al vuelo
+ * usando la misma función scoreArticle y los pesos actuales de sources.
  */
-export async function selectCycleCandidatesFromDb(maxAgeHours = 24): Promise<IngestedNewsItem[]> {
+export async function fetchAndRescoreRecentNews(
+  maxAgeHours = 24,
+  onlyUnused = false
+): Promise<IngestedNewsItem[]> {
   const supabase = getSupabaseAdmin();
   const nowMs = Date.now();
   const cutoffIso = new Date(nowMs - maxAgeHours * 3_600_000).toISOString();
 
-  const { data: freshRows } = await supabase
+  let query = supabase
     .from("news_items")
     .select(
-      "id, source_name, title, title_es, url, summary, summary_es, og_image_url, category, relevance_score, published_at, last_shown_at"
+      "id, source_name, title, title_es, url, summary, summary_es, og_image_url, category, relevance_score, source_count, published_at, fetched_at, used_for_post, last_shown_at"
     )
-    .eq("used_for_post", false)
     .gte("fetched_at", cutoffIso)
-    .order("relevance_score", { ascending: false })
-    .limit(150);
+    .order("fetched_at", { ascending: false })
+    .limit(200);
 
-  const allRows = (freshRows || []) as IngestedNewsItem[];
-  if (!USE_NEW_FILTERS) {
-    return allRows.slice(0, 15);
+  if (onlyUnused) {
+    query = query.eq("used_for_post", false);
   }
 
+  const [{ data: rows }, { data: sources }] = await Promise.all([
+    query,
+    supabase.from("sources").select("name, weight"),
+  ]);
+
+  const weightMap = new Map<string, number>();
+  for (const s of sources || []) {
+    weightMap.set(s.name, s.weight ?? 2);
+  }
+
+  return rescoreNewsRows((rows || []) as IngestedNewsItem[], weightMap, nowMs);
+}
+
+/**
+ * Lee candidatos desde Supabase (sin hacer fetch RSS), recalcula scoreArticle al vuelo
+ * y selecciona 15 balanceados respetando el cooldown de 6h (last_shown_at).
+ */
+export async function selectCycleCandidatesFromDb(maxAgeHours = 24): Promise<IngestedNewsItem[]> {
+  const nowMs = Date.now();
+  const allRows = await fetchAndRescoreRecentNews(maxAgeHours, true);
+
+  if (!USE_NEW_FILTERS) {
+    return [...allRows].sort((a, b) => b.relevance_score - a.relevance_score).slice(0, 15);
+  }
+
+  const filteredRows = allRows.filter((r) => {
+    if (isExcludedArticle(r.title, r.summary || "")) return false;
+    if (
+      r.category === "marvel_dc" &&
+      !isImportantMarvelDc(r.title, r.summary || "", r.source_count ?? 1, r.source_name)
+    ) {
+      return false;
+    }
+    return true;
+  });
+
   const cooldownCutoffMs = nowMs - CONFIG.reshowCooldownHours * 3_600_000;
-  const notRecentlyShown = allRows.filter(
+  const notRecentlyShown = filteredRows.filter(
     (r) => !r.last_shown_at || new Date(r.last_shown_at).getTime() < cooldownCutoffMs
   );
-  const poolSource = notRecentlyShown.length >= CONFIG.cycleTotal ? notRecentlyShown : allRows;
+  const poolSource = notRecentlyShown.length >= CONFIG.cycleTotal ? notRecentlyShown : filteredRows;
 
   const normalizedPool = pickTopPerTopicAndNormalize(poolSource, CONFIG.poolPerTopic);
   const balanced = pickBalanced(
@@ -346,6 +399,15 @@ export async function selectCycleCandidatesFromDb(maxAgeHours = 24): Promise<Ing
   );
 
   return balanced;
+}
+
+/**
+ * Helper compartido para el resumen diario: lee las últimas 24h recalculando scoreArticle
+ * y devuelve exactamente las 15 noticias seleccionadas.
+ */
+export async function getSummaryNewsSelectionFromDb(maxAgeHours = 24): Promise<IngestedNewsItem[]> {
+  const allRows = await fetchAndRescoreRecentNews(maxAgeHours, false);
+  return selectSummaryNewsFromDb(allRows, CONFIG.summaryTotal);
 }
 
 /**

@@ -28,6 +28,7 @@ create table if not exists public.news_items (
   tmdb_image_url text,
   category text not null default 'general',
   relevance_score int not null default 0,
+  source_count int not null default 1,
   used_for_post boolean not null default false,
   last_shown_at timestamptz,
   published_at timestamptz,
@@ -43,6 +44,7 @@ create table if not exists public.daily_summaries (
   summary_date date not null unique,
   content_markdown text not null,
   highlights_json jsonb not null default '[]'::jsonb,
+  news_item_ids jsonb not null default '[]'::jsonb,
   generated_at timestamptz not null default now()
 );
 
@@ -156,6 +158,8 @@ on conflict (url) do nothing;
 -- alter table public.news_items add column if not exists last_shown_at timestamptz;
 -- alter table public.news_items add column if not exists title_es text;
 -- alter table public.news_items add column if not exists summary_es text;
+-- alter table public.news_items add column if not exists source_count int not null default 1;
+-- alter table public.daily_summaries add column if not exists news_item_ids jsonb not null default '[]'::jsonb;
 -- alter table public.sources drop constraint if exists sources_category_check;
 -- alter table public.sources add constraint sources_category_check
 --   check (category in ('marvel_dc', 'indie', 'general', 'geek', 'series', 'anime', 'games'));

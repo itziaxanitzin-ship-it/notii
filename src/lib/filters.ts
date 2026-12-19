@@ -718,6 +718,48 @@ export function pickBalanced<
   return picked;
 }
 
+export function rescoreNewsRows<
+  T extends {
+    title: string;
+    summary?: string | null;
+    source_name?: string;
+    category: string;
+    published_at?: string | null;
+    fetched_at?: string | null;
+    relevance_score: number;
+  },
+>(rows: T[], weightBySource: Map<string, number>, nowMs = Date.now()): T[] {
+  const volumeBySource: Record<string, number> = {};
+  for (const r of rows) {
+    const src = r.source_name || "";
+    volumeBySource[src] = (volumeBySource[src] || 0) + 1;
+  }
+
+  return rows.map((r) => {
+    const src = r.source_name || "";
+    const feedWeight = weightBySource.get(src) ?? 2;
+    const pubStr = r.published_at || r.fetched_at;
+    const pubDate = pubStr ? new Date(pubStr) : null;
+    const validPub = pubDate && !Number.isNaN(pubDate.getTime()) ? pubDate : null;
+    const topic = USE_NEW_FILTERS
+      ? detectTopic(r.title, r.summary || "", r.category)
+      : r.category;
+
+    return {
+      ...r,
+      category: topic,
+      relevance_score: scoreArticle(
+        r.title,
+        r.summary || "",
+        feedWeight,
+        validPub,
+        nowMs,
+        volumeBySource[src] || 1
+      ),
+    };
+  });
+}
+
 /**
  * Selecciona hasta 15 noticias para el resumen diario en orden:
  * (a) publicadas (used_for_post=true) siempre entran sin topes ni piso;
@@ -732,6 +774,7 @@ export function selectSummaryNewsFromDb<
     source_name?: string;
     category: string;
     relevance_score: number;
+    source_count?: number;
     used_for_post?: boolean;
     last_shown_at?: string | null;
   },
@@ -752,7 +795,7 @@ export function selectSummaryNewsFromDb<
       if (usedIds.has(r.id || r.title)) return false;
       const topic = detectTopic(r.title, r.summary || "", r.category);
       if (topic === "marvel_dc") {
-        return isImportantMarvelDc(r.title, r.summary || "", 1, r.source_name || "");
+        return isImportantMarvelDc(r.title, r.summary || "", r.source_count ?? 1, r.source_name || "");
       }
       return true;
     });

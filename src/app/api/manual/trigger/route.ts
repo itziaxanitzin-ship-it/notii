@@ -1,11 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAuthenticatedUser } from "@/lib/auth";
-import { ingestRssFeeds } from "@/lib/rss-fetcher";
+import { getSummaryNewsSelectionFromDb, ingestRssFeeds, ingestRssFeedsOnly } from "@/lib/rss-fetcher";
 import { generateDailySummary } from "@/lib/gemini";
 import { populateCycleCandidates } from "@/lib/cycles";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import { getLocalDateParts } from "@/lib/time";
-import { selectSummaryNewsFromDb } from "@/lib/filters";
 
 export async function POST(req: NextRequest) {
   const user = await getAuthenticatedUser(req);
@@ -17,20 +16,9 @@ export async function POST(req: NextRequest) {
   const { dateStr, hour } = getLocalDateParts();
   const supabase = getSupabaseAdmin();
 
-  const candidates = await ingestRssFeeds(24);
-
   if (action === "summary") {
-    const sinceIso = new Date(Date.now() - 24 * 3_600_000).toISOString();
-    const { data: rawNews } = await supabase
-      .from("news_items")
-      .select(
-        "id, title, title_es, summary, summary_es, url, source_name, category, relevance_score, used_for_post, last_shown_at"
-      )
-      .gte("fetched_at", sinceIso)
-      .order("relevance_score", { ascending: false })
-      .limit(150);
-
-    const news = selectSummaryNewsFromDb(rawNews || [], 15);
+    await ingestRssFeedsOnly(24);
+    const news = await getSummaryNewsSelectionFromDb(24);
 
     if (news.length === 0) {
       return NextResponse.json({ error: "No se encontraron noticias recientes en los feeds." }, { status: 404 });
@@ -53,6 +41,7 @@ export async function POST(req: NextRequest) {
         summary_date: dateStr,
         content_markdown: summaryResult.content_markdown,
         highlights_json: summaryResult.highlights_json,
+        news_item_ids: news.map((n) => n.id),
         generated_at: new Date().toISOString(),
       },
       { onConflict: "summary_date" }
@@ -61,6 +50,8 @@ export async function POST(req: NextRequest) {
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     return NextResponse.json({ ok: true, action: "summary" });
   }
+
+  const candidates = await ingestRssFeeds(24);
 
   // action === "cycle" (permite probar fuera del horario 08:00-19:00)
   if (candidates.length === 0) {

@@ -3,6 +3,7 @@ import { verifyCronSecret } from "@/lib/auth";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import { createPostForCycle } from "@/lib/post-service";
 import { sendPushToAll } from "@/lib/push";
+import { formatCycleSlot } from "@/lib/time";
 
 export async function POST(req: NextRequest) {
   if (!verifyCronSecret(req)) {
@@ -14,7 +15,7 @@ export async function POST(req: NextRequest) {
 
   const { data: expiredCycles, error } = await supabase
     .from("hourly_cycles")
-    .select("id, cycle_hour")
+    .select("id, cycle_hour, cycle_minute")
     .eq("status", "waiting_selection")
     .lte("window_closes_at", nowIso);
 
@@ -53,7 +54,7 @@ export async function POST(req: NextRequest) {
       .eq("id", cycle.id);
 
     await sendPushToAll({
-      title: `Post de las ${String(cycle.cycle_hour).padStart(2, "0")}:00 listo`,
+      title: `Post de las ${formatCycleSlot(cycle.cycle_hour, cycle.cycle_minute ?? 0)} listo`,
       body: "Venció la ventana de 10 min; se generó automáticamente con la noticia #1.",
       url: "/?tab=posts",
     });

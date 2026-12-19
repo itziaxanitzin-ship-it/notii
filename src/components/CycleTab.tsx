@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { formatCycleSlot } from "@/lib/time";
 import type { PostItem } from "./PostEditor";
 import { SearchBox } from "./SearchBox";
 import {
@@ -111,7 +112,7 @@ export function CycleTab({
                   <span className="h-2 w-2 animate-pulse rounded-full bg-[#FFD200]" />
                 )}
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-                  Ciclo {String(cycle.cycle_hour).padStart(2, "0")}:00
+                  Ciclo {formatCycleSlot(cycle.cycle_hour, cycle.cycle_minute ?? 0)}
                 </p>
               </div>
               <p className="mt-0.5 text-base font-bold text-white">
@@ -287,7 +288,7 @@ export function CycleTab({
                     >
                       <div className="flex items-center justify-between text-[11px] text-zinc-400">
                         <span className="font-bold text-white">
-                          Ciclo {String(h.cycle_hour).padStart(2, "0")}:00
+                          Ciclo {formatCycleSlot(h.cycle_hour, h.cycle_minute ?? 0)}
                         </span>
                         <span>{h.status}</span>
                       </div>

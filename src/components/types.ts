@@ -19,6 +19,7 @@ export interface CandidateNews {
 export interface HourlyCycle {
   id: string;
   cycle_hour: number;
+  cycle_minute?: number;
   status: string;
   window_opens_at: string;
   window_closes_at: string;

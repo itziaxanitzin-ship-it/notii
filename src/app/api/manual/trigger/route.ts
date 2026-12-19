@@ -13,7 +13,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => ({}));
   const action = body.action === "summary" ? "summary" : "cycle";
 
-  const { dateStr, hour } = getLocalDateParts();
+  const { dateStr, hour, cycleMinute } = getLocalDateParts();
   const supabase = getSupabaseAdmin();
 
   if (action === "summary") {
@@ -67,11 +67,12 @@ export async function POST(req: NextRequest) {
       {
         cycle_date: dateStr,
         cycle_hour: hour,
+        cycle_minute: cycleMinute,
         status: "waiting_selection",
         window_opens_at: now.toISOString(),
         window_closes_at: closesAt.toISOString(),
       },
-      { onConflict: "cycle_date,cycle_hour" }
+      { onConflict: "cycle_date,cycle_hour,cycle_minute" }
     )
     .select("*")
     .single();

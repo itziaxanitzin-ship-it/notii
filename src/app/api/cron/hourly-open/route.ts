@@ -4,14 +4,14 @@ import { ingestRssFeeds, selectCycleCandidatesFromDb } from "@/lib/rss-fetcher";
 import { populateCycleCandidates } from "@/lib/cycles";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import { sendPushToAll } from "@/lib/push";
-import { getLocalDateParts } from "@/lib/time";
+import { formatCycleSlot, getLocalDateParts } from "@/lib/time";
 
 export async function POST(req: NextRequest) {
   if (!verifyCronSecret(req)) {
     return NextResponse.json({ error: "No autorizado" }, { status: 401 });
   }
 
-  const { dateStr, hour } = getLocalDateParts();
+  const { dateStr, hour, cycleMinute } = getLocalDateParts();
   const supabase = getSupabaseAdmin();
 
   let candidates = await selectCycleCandidatesFromDb(24);
@@ -24,11 +24,12 @@ export async function POST(req: NextRequest) {
       {
         cycle_date: dateStr,
         cycle_hour: hour,
+        cycle_minute: cycleMinute,
         status: "skipped",
         window_opens_at: new Date().toISOString(),
         window_closes_at: new Date(Date.now() + 10 * 60_000).toISOString(),
       },
-      { onConflict: "cycle_date,cycle_hour" }
+      { onConflict: "cycle_date,cycle_hour,cycle_minute" }
     );
     return NextResponse.json({ ok: true, status: "skipped", reason: "Sin noticias nuevas" });
   }
@@ -49,11 +50,12 @@ export async function POST(req: NextRequest) {
       {
         cycle_date: dateStr,
         cycle_hour: hour,
+        cycle_minute: cycleMinute,
         status: "waiting_selection",
         window_opens_at: now.toISOString(),
         window_closes_at: closesAt.toISOString(),
       },
-      { onConflict: "cycle_date,cycle_hour" }
+      { onConflict: "cycle_date,cycle_hour,cycle_minute" }
     )
     .select("*")
     .single();
@@ -70,7 +72,7 @@ export async function POST(req: NextRequest) {
   );
 
   const pushResult = await sendPushToAll({
-    title: `Elige noticia (${String(hour).padStart(2, "0")}:00)`,
+    title: `Elige noticia (${formatCycleSlot(hour, cycleMinute)})`,
     body: "Tienes 10 minutos para elegir la noticia y la imagen del próximo post.",
     url: "/?tab=ciclo",
   });

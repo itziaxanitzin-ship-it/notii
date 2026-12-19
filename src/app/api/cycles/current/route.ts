@@ -14,7 +14,8 @@ export async function GET(req: NextRequest) {
     .from("hourly_cycles")
     .select("*")
     .eq("cycle_date", dateStr)
-    .order("cycle_hour", { ascending: false });
+    .order("cycle_hour", { ascending: false })
+    .order("cycle_minute", { ascending: false });
 
   const cycle = todayCycles?.[0] || null;
 

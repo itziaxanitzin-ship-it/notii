@@ -53,12 +53,13 @@ create table if not exists public.hourly_cycles (
   id uuid primary key default gen_random_uuid(),
   cycle_date date not null,
   cycle_hour int not null check (cycle_hour >= 0 and cycle_hour <= 23),
+  cycle_minute int not null default 0 check (cycle_minute in (0, 30)),
   status text not null default 'waiting_selection' check (status in ('waiting_selection', 'completed_manual', 'completed_auto', 'skipped')),
   window_opens_at timestamptz not null,
   window_closes_at timestamptz not null,
   selected_news_id uuid references public.news_items(id) on delete set null,
   created_at timestamptz not null default now(),
-  unique(cycle_date, cycle_hour)
+  unique(cycle_date, cycle_hour, cycle_minute)
 );
 
 -- 5. Candidatas propuestas en cada ciclo (top 3-5)
@@ -165,3 +166,6 @@ on conflict (url) do nothing;
 --   check (category in ('marvel_dc', 'indie', 'general', 'geek', 'series', 'anime', 'games'));
 -- update public.sources set is_active = false
 --   where url in ('https://www.screendaily.com/45187.rss', 'https://www.tomatazos.com/rss');
+-- alter table public.hourly_cycles add column if not exists cycle_minute int not null default 0 check (cycle_minute in (0, 30));
+-- alter table public.hourly_cycles drop constraint if exists hourly_cycles_cycle_date_cycle_hour_key;
+-- alter table public.hourly_cycles add constraint hourly_cycles_cycle_date_hour_minute_key unique (cycle_date, cycle_hour, cycle_minute);

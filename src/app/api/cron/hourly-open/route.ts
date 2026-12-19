@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verifyCronSecret } from "@/lib/auth";
-import { selectCycleCandidatesFromDb } from "@/lib/rss-fetcher";
+import { ingestRssFeeds, selectCycleCandidatesFromDb } from "@/lib/rss-fetcher";
 import { populateCycleCandidates } from "@/lib/cycles";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import { sendPushToAll } from "@/lib/push";
@@ -12,12 +12,12 @@ export async function POST(req: NextRequest) {
   }
 
   const { dateStr, hour } = getLocalDateParts();
-  if (hour < 8 || hour > 19) {
-    return NextResponse.json({ ok: true, skipped: "Fuera de horario (08:00-19:00)", hour });
-  }
-
   const supabase = getSupabaseAdmin();
-  const candidates = await selectCycleCandidatesFromDb(24);
+
+  let candidates = await selectCycleCandidatesFromDb(24);
+  if (candidates.length === 0) {
+    candidates = await ingestRssFeeds(24);
+  }
 
   if (candidates.length === 0) {
     await supabase.from("hourly_cycles").upsert(

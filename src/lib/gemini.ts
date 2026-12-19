@@ -347,7 +347,7 @@ export interface ClassifyArticleInput {
   id: string;
   source_name: string;
   title: string;
-  snippet: string;
+  snippet?: string | null;
 }
 
 export interface ClassifiedArticleResult {

@@ -51,8 +51,13 @@ export interface DailySummary {
 }
 
 export const CATEGORY_STYLES: Record<string, string> = {
-  indie: "bg-purple-500/20 text-purple-300 border-purple-500/30",
+  cine: "bg-purple-500/20 text-purple-300 border-purple-500/30",
+  series: "bg-emerald-500/20 text-emerald-300 border-emerald-500/30",
+  anime: "bg-pink-500/20 text-pink-300 border-pink-500/30",
+  videojuegos: "bg-cyan-500/20 text-cyan-300 border-cyan-500/30",
   marvel_dc: "bg-red-500/20 text-red-300 border-red-500/30",
   geek: "bg-amber-500/20 text-amber-300 border-amber-500/30",
+  // Legados (compatibilidad temporal con filas de últimas 24h)
+  indie: "bg-purple-500/20 text-purple-300 border-purple-500/30",
   general: "bg-sky-500/20 text-sky-300 border-sky-500/30",
 };

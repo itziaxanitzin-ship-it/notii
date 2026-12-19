@@ -36,6 +36,7 @@ export async function populateCycleCandidates(
     rank_order: number;
   }> = [];
 
+  const nowIso = new Date().toISOString();
   for (let i = 0; i < options.length; i++) {
     const opt = options[i];
     const article = available[opt.index];
@@ -43,7 +44,11 @@ export async function populateCycleCandidates(
 
     await supabase
       .from("news_items")
-      .update({ title_es: opt.titulo_es, summary_es: opt.resumen_es })
+      .update({
+        title_es: opt.titulo_es,
+        summary_es: opt.resumen_es,
+        last_shown_at: nowIso,
+      })
       .eq("id", article.id);
 
     candidateRows.push({

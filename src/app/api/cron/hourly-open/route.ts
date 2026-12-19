@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verifyCronSecret } from "@/lib/auth";
-import { ingestRssFeeds } from "@/lib/rss-fetcher";
+import { selectCycleCandidatesFromDb } from "@/lib/rss-fetcher";
 import { populateCycleCandidates } from "@/lib/cycles";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import { sendPushToAll } from "@/lib/push";
@@ -17,7 +17,7 @@ export async function POST(req: NextRequest) {
   }
 
   const supabase = getSupabaseAdmin();
-  const candidates = await ingestRssFeeds(24);
+  const candidates = await selectCycleCandidatesFromDb(24);
 
   if (candidates.length === 0) {
     await supabase.from("hourly_cycles").upsert(

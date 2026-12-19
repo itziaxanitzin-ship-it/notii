@@ -7,7 +7,7 @@ create table if not exists public.sources (
   name text not null,
   type text not null default 'rss' check (type in ('rss', 'api')),
   url text not null unique,
-  category text not null default 'general' check (category in ('marvel_dc', 'indie', 'general', 'geek')),
+  category text not null default 'general' check (category in ('marvel_dc', 'indie', 'general', 'geek', 'series', 'anime', 'games')),
   weight int not null default 2,
   is_active boolean not null default true,
   created_at timestamptz not null default now()
@@ -29,6 +29,7 @@ create table if not exists public.news_items (
   category text not null default 'general',
   relevance_score int not null default 0,
   used_for_post boolean not null default false,
+  last_shown_at timestamptz,
   published_at timestamptz,
   fetched_at timestamptz not null default now()
 );
@@ -134,5 +135,29 @@ insert into public.sources (name, type, url, category, weight) values
   ('Collider', 'rss', 'https://collider.com/feed/', 'geek', 1),
   ('ComicBook', 'rss', 'https://comicbook.com/feed/', 'marvel_dc', 1),
   ('ScreenRant', 'rss', 'https://screenrant.com/feed/', 'geek', 1),
-  ('IGN Movies', 'rss', 'https://feeds.feedburner.com/ign/movies-articles', 'geek', 1)
+  ('IGN Movies', 'rss', 'https://feeds.feedburner.com/ign/movies-articles', 'geek', 1),
+  ('Variety TV', 'rss', 'https://variety.com/v/tv/feed/', 'series', 3),
+  ('TVLine', 'rss', 'https://tvline.com/feed/', 'series', 2),
+  ('Vulture', 'rss', 'https://feeds.feedburner.com/nymag/vulture', 'series', 2),
+  ('Anime News Network', 'rss', 'https://www.animenewsnetwork.com/all/rss.xml', 'anime', 3),
+  ('Crunchyroll News', 'rss', 'https://cr-news-api-service.prd.crunchyrollsvc.com/v1/en-US/rss', 'anime', 2),
+  ('IGN Games', 'rss', 'https://feeds.feedburner.com/ign/games-all', 'games', 2),
+  ('Polygon', 'rss', 'https://www.polygon.com/rss/index.xml', 'games', 2),
+  ('Eurogamer', 'rss', 'https://www.eurogamer.net/feed', 'games', 2),
+  ('Hobby Consolas', 'rss', 'https://www.hobbyconsolas.com/rss', 'games', 2),
+  ('Letterboxd Journal', 'rss', 'https://letterboxd.com/journal/rss/', 'indie', 3),
+  ('SensaCine', 'rss', 'https://www.sensacine.com/rss/noticias.xml', 'general', 2),
+  ('Fotogramas', 'rss', 'https://www.fotogramas.es/rss/all.xml/', 'general', 2)
 on conflict (url) do nothing;
+
+-- Si ya tienes las tablas creadas en Supabase, ejecuta este bloque
+-- en el SQL Editor para agregar columnas faltantes, actualizar el CHECK de categorías,
+-- desactivar feeds muertos y agregar las nuevas fuentes:
+-- alter table public.news_items add column if not exists last_shown_at timestamptz;
+-- alter table public.news_items add column if not exists title_es text;
+-- alter table public.news_items add column if not exists summary_es text;
+-- alter table public.sources drop constraint if exists sources_category_check;
+-- alter table public.sources add constraint sources_category_check
+--   check (category in ('marvel_dc', 'indie', 'general', 'geek', 'series', 'anime', 'games'));
+-- update public.sources set is_active = false
+--   where url in ('https://www.screendaily.com/45187.rss', 'https://www.tomatazos.com/rss');

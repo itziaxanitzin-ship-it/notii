@@ -23,11 +23,16 @@ export function SummaryTab({
   creatingFromSearchId,
   onCreatePost,
 }: SummaryTabProps) {
+  // TODO: eliminar normalización temporal en un par de días cuando ya no haya
+  // filas o resúmenes de las últimas 24h con categorías legadas (indie/general).
+  const normalizeLegacyCategory = (cat: string) =>
+    cat === "indie" || cat === "general" ? "cine" : cat;
+
   const highlights = (summary?.highlights_json || []).filter(
-    (h) => summaryCat === "all" || h.category === summaryCat
+    (h) => summaryCat === "all" || normalizeLegacyCategory(h.category) === summaryCat
   );
   const filteredTodayNews = todayNews.filter(
-    (n) => summaryCat === "all" || n.category === summaryCat
+    (n) => summaryCat === "all" || normalizeLegacyCategory(n.category) === summaryCat
   );
 
   return (
@@ -35,10 +40,12 @@ export function SummaryTab({
       <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
         {[
           ["all", "Todo"],
-          ["indie", "Cine Indie"],
+          ["cine", "Cine"],
+          ["series", "Series"],
+          ["anime", "Anime"],
+          ["videojuegos", "Videojuegos"],
           ["marvel_dc", "Marvel / DC"],
           ["geek", "Geek"],
-          ["general", "General"],
         ].map(([key, label]) => (
           <button
             key={key}

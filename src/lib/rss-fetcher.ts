@@ -1,6 +1,22 @@
 import Parser from "rss-parser";
 import { getSupabaseAdmin } from "./supabase";
-import { cleanTrackingUrl, isExcludedArticle, isSimilarTitle, scoreArticle } from "./filters";
+import {
+  cleanTrackingUrl,
+  CONFIG,
+  dedupeByStoryAndAngle,
+  detectStoryAngle,
+  detectStoryKey,
+  detectTopic,
+  isExcludedArticle,
+  isImportantMarvelDc,
+  isSimilarTitle,
+  pickBalanced,
+  pickTopPerTopicAndNormalize,
+  scoreArticle,
+  USE_NEW_FILTERS,
+  type StoryAngle,
+  type Topic,
+} from "./filters";
 
 interface RssItemExtra {
   "media:content"?: { $?: { url?: string } } | Array<{ $?: { url?: string } }>;
@@ -43,19 +59,35 @@ export interface IngestedNewsItem {
   id: string;
   source_name: string;
   title: string;
+  title_es?: string | null;
   url: string;
   summary: string;
+  summary_es?: string | null;
   og_image_url: string | null;
   category: string;
   relevance_score: number;
+  normalized_score?: number;
   published_at: string | null;
+  last_shown_at?: string | null;
+}
+
+function countByTopic(items: Array<{ category: string }>): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const it of items) {
+    counts[it.category] = (counts[it.category] || 0) + 1;
+  }
+  return counts;
 }
 
 /**
- * Lee todas las fuentes RSS activas, aplica filtros negativos y scoring,
- * guarda las noticias nuevas en Supabase y devuelve las mejores candidatas.
+ * Ingesta pura de feeds RSS en paralelo: guarda hasta 60 artículos con detectTopic
+ * y limpia news_items no usados con más de 7 días.
  */
-export async function ingestRssFeeds(maxAgeHours = 24): Promise<IngestedNewsItem[]> {
+export async function ingestRssFeedsOnly(maxAgeHours = 24): Promise<{
+  savedCount: number;
+  emptyFeeds: string[];
+  discardReasons: Record<string, number>;
+}> {
   const supabase = getSupabaseAdmin();
 
   const { data: sources, error: srcErr } = await supabase
@@ -66,7 +98,7 @@ export async function ingestRssFeeds(maxAgeHours = 24): Promise<IngestedNewsItem
 
   if (srcErr || !sources || sources.length === 0) {
     console.warn("No hay fuentes RSS activas:", srcErr?.message);
-    return [];
+    return { savedCount: 0, emptyFeeds: [], discardReasons: {} };
   }
 
   const nowMs = Date.now();
@@ -75,38 +107,56 @@ export async function ingestRssFeeds(maxAgeHours = 24): Promise<IngestedNewsItem
   const feedResults = await Promise.allSettled(
     sources.map(async (src) => {
       const parsed = await parser.parseURL(src.url);
-      return { src, items: (parsed.items || []).slice(0, 12) };
+      return { src, items: (parsed.items || []).slice(0, 25) };
     })
   );
 
-  // Títulos recientes en DB para evitar duplicados semánticos
+  const emptyFeeds: string[] = [];
+  const discardReasons: Record<string, number> = {};
+  const bumpDiscard = (reason: string) => {
+    discardReasons[reason] = (discardReasons[reason] || 0) + 1;
+  };
+
   const sinceIso = new Date(nowMs - 48 * 3_600_000).toISOString();
   const { data: recentDb } = await supabase
     .from("news_items")
-    .select("title, url")
+    .select("title, url, source_name")
     .gte("fetched_at", sinceIso);
 
   const existingUrls = new Set((recentDb || []).map((r) => r.url));
   const existingTitles = (recentDb || []).map((r) => r.title);
 
-  const candidates: Array<{
+  interface RawCandidate {
     source_id: string;
     source_name: string;
+    source_weight: number;
+    source_volume: number;
     title: string;
     url: string;
     summary: string;
     og_image_url: string | null;
-    category: string;
-    relevance_score: number;
-    published_at: string | null;
-  }> = [];
+    topic: Topic;
+    primaryStoryKey: string | null;
+    angle: StoryAngle;
+    pubDate: Date;
+  }
 
+  const rawItems: RawCandidate[] = [];
   const seenUrls = new Set<string>();
 
-  for (const res of feedResults) {
-    if (res.status !== "fulfilled") continue;
+  for (let i = 0; i < feedResults.length; i++) {
+    const res = feedResults[i];
+    if (res.status !== "fulfilled") {
+      emptyFeeds.push(sources[i].name);
+      continue;
+    }
     const { src, items } = res.value;
+    if (items.length === 0) {
+      emptyFeeds.push(src.name);
+      continue;
+    }
 
+    const validForSource: RawCandidate[] = [];
     for (const item of items) {
       const link = cleanTrackingUrl(item.link || "");
       const title = stripHtml(item.title || "");
@@ -116,42 +166,192 @@ export async function ingestRssFeeds(maxAgeHours = 24): Promise<IngestedNewsItem
       if (!pubDate || Number.isNaN(pubDate.getTime()) || pubDate.getTime() < cutoffMs) continue;
 
       const summary = stripHtml(item.contentSnippet || item.summary || "").slice(0, 500);
-      if (isExcludedArticle(title, summary)) continue;
-
-      if (existingTitles.some((t) => isSimilarTitle(title, t))) continue;
-      if (candidates.some((c) => isSimilarTitle(title, c.title))) continue;
+      if (isExcludedArticle(title, summary)) {
+        bumpDiscard("excluded_keyword");
+        continue;
+      }
 
       seenUrls.add(link);
-      const relevanceScore = scoreArticle(title, summary, src.weight ?? 2, pubDate, nowMs);
+      const topic = USE_NEW_FILTERS
+        ? detectTopic(title, summary, src.category)
+        : ((src.category || "general") as Topic);
 
-      candidates.push({
+      validForSource.push({
         source_id: src.id,
         source_name: src.name,
+        source_weight: src.weight ?? 2,
+        source_volume: 1,
         title,
         url: link,
         summary,
         og_image_url: extractRssImage(item),
-        category: src.category || "general",
-        relevance_score: relevanceScore,
-        published_at: pubDate.toISOString(),
+        topic,
+        primaryStoryKey: detectStoryKey(title, summary),
+        angle: detectStoryAngle(title, summary),
+        pubDate,
       });
+    }
+
+    const vol = Math.max(1, validForSource.length);
+    for (const c of validForSource) {
+      c.source_volume = vol;
+      rawItems.push(c);
     }
   }
 
-  candidates.sort((a, b) => b.relevance_score - a.relevance_score);
-  const topCandidates = candidates.slice(0, 30);
+  if (emptyFeeds.length > 0) {
+    console.warn("[ingest] Feeds con 0 notas o error:", emptyFeeds);
+  }
+
+  const candidates: Array<{
+    source_id: string;
+    source_name: string;
+    title: string;
+    url: string;
+    summary: string;
+    og_image_url: string | null;
+    category: string;
+    topic: Topic;
+    sourceCount: number;
+    relevance_score: number;
+    published_at: string | null;
+  }> = [];
+
+  for (const item of rawItems) {
+    if (existingTitles.some((t) => isSimilarTitle(item.title, t))) {
+      bumpDiscard("duplicate_db_title");
+      continue;
+    }
+    if (candidates.some((c) => isSimilarTitle(item.title, c.title))) {
+      bumpDiscard("duplicate_batch_title");
+      continue;
+    }
+
+    // Contar fuentes distintas que cubren exactamente la misma historia (título similar o mismo primaryStoryKey + angle)
+    const distinctSources = new Set<string>([item.source_name]);
+    for (const other of rawItems) {
+      if (other.source_name === item.source_name) continue;
+      const sameStoryAndAngle =
+        item.primaryStoryKey !== null &&
+        other.primaryStoryKey === item.primaryStoryKey &&
+        other.angle === item.angle;
+      if (sameStoryAndAngle || isSimilarTitle(item.title, other.title)) {
+        distinctSources.add(other.source_name);
+      }
+    }
+    for (const dbRow of recentDb || []) {
+      if (dbRow.source_name !== item.source_name && isSimilarTitle(item.title, dbRow.title)) {
+        distinctSources.add(dbRow.source_name);
+      }
+    }
+
+    if (
+      USE_NEW_FILTERS &&
+      item.topic === "marvel_dc" &&
+      !isImportantMarvelDc(item.title, item.summary, distinctSources.size, item.source_name)
+    ) {
+      bumpDiscard("marvel_dc_not_important");
+      continue;
+    }
+
+    const relevanceScore = scoreArticle(
+      item.title,
+      item.summary,
+      item.source_weight,
+      item.pubDate,
+      nowMs,
+      item.source_volume
+    );
+
+    candidates.push({
+      source_id: item.source_id,
+      source_name: item.source_name,
+      title: item.title,
+      url: item.url,
+      summary: item.summary,
+      og_image_url: item.og_image_url,
+      category: item.topic,
+      topic: item.topic,
+      sourceCount: distinctSources.size,
+      relevance_score: relevanceScore,
+      published_at: item.pubDate.toISOString(),
+    });
+  }
+
+  const deduped = USE_NEW_FILTERS ? dedupeByStoryAndAngle(candidates) : candidates;
+  const topCandidates = deduped
+    .sort((a, b) => b.relevance_score - a.relevance_score)
+    .slice(0, 60)
+    .map(({ topic: _topic, sourceCount: _sc, ...row }) => row);
 
   if (topCandidates.length > 0) {
     await supabase.from("news_items").upsert(topCandidates, { onConflict: "url", ignoreDuplicates: true });
   }
 
+  // Retención: borrar news_items no usados con más de 7 días
+  const retentionIso = new Date(nowMs - CONFIG.retentionDays * 24 * 3_600_000).toISOString();
+  await supabase
+    .from("news_items")
+    .delete()
+    .eq("used_for_post", false)
+    .lt("fetched_at", retentionIso);
+
+  console.log("[ingest] Guardadas:", topCandidates.length, "| Descartes:", discardReasons);
+  return { savedCount: topCandidates.length, emptyFeeds, discardReasons };
+}
+
+/**
+ * Lee candidatos desde Supabase (sin hacer fetch RSS) y selecciona 15 balanceados
+ * respetando el cooldown de 6h (last_shown_at) y percentil por tema.
+ */
+export async function selectCycleCandidatesFromDb(maxAgeHours = 24): Promise<IngestedNewsItem[]> {
+  const supabase = getSupabaseAdmin();
+  const nowMs = Date.now();
+  const cutoffIso = new Date(nowMs - maxAgeHours * 3_600_000).toISOString();
+
   const { data: freshRows } = await supabase
     .from("news_items")
-    .select("id, source_name, title, url, summary, og_image_url, category, relevance_score, published_at")
+    .select(
+      "id, source_name, title, title_es, url, summary, summary_es, og_image_url, category, relevance_score, published_at, last_shown_at"
+    )
     .eq("used_for_post", false)
-    .gte("fetched_at", new Date(nowMs - maxAgeHours * 3_600_000).toISOString())
+    .gte("fetched_at", cutoffIso)
     .order("relevance_score", { ascending: false })
-    .limit(20);
+    .limit(150);
 
-  return (freshRows || []) as IngestedNewsItem[];
+  const allRows = (freshRows || []) as IngestedNewsItem[];
+  if (!USE_NEW_FILTERS) {
+    return allRows.slice(0, 15);
+  }
+
+  const cooldownCutoffMs = nowMs - CONFIG.reshowCooldownHours * 3_600_000;
+  const notRecentlyShown = allRows.filter(
+    (r) => !r.last_shown_at || new Date(r.last_shown_at).getTime() < cooldownCutoffMs
+  );
+  const poolSource = notRecentlyShown.length >= CONFIG.cycleTotal ? notRecentlyShown : allRows;
+
+  const normalizedPool = pickTopPerTopicAndNormalize(poolSource, CONFIG.poolPerTopic);
+  const balanced = pickBalanced(
+    normalizedPool,
+    CONFIG.cycleTotal,
+    CONFIG.quotasCycle,
+    CONFIG.minScoreFloor
+  );
+
+  console.log(
+    "[cycle-select] Disponibles:",
+    countByTopic(normalizedPool),
+    "-> Seleccionadas:",
+    countByTopic(balanced)
+  );
+
+  return balanced;
+}
+
+/**
+ * Mantiene compatibilidad para disparo manual: ingesta + selección.
+ */
+export async function ingestRssFeeds(maxAgeHours = 24): Promise<IngestedNewsItem[]> {
+  await ingestRssFeedsOnly(maxAgeHours);
+  return selectCycleCandidatesFromDb(maxAgeHours);
 }
